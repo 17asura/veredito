@@ -133,7 +133,7 @@ export function QueueDrawer({
                       }}
                       className="min-w-0 flex-1 text-left cursor-pointer group"
                     >
-                      <p className="truncate text-sm font-medium group-hover:underline">
+                      <p className="break-words text-sm font-medium leading-snug group-hover:underline">
                         {isActive && (
                           <span
                             className="mr-2 inline-block rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider"

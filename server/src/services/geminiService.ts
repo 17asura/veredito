@@ -10,10 +10,18 @@ import {
   BreakdownPayloadSchema,
   type BreakdownRequest,
   type BreakdownResponse,
+  DecideOptionGeminiSchema,
+  DecideOptionPayloadSchema,
+  type DecideOptionRequest,
+  type DecideOptionResponse,
   PickNextGeminiSchema,
   PickNextPayloadSchema,
   type PickNextRequest,
   type PickNextResponse,
+  ReviewStepsGeminiSchema,
+  ReviewStepsPayloadSchema,
+  type ReviewStepsRequest,
+  type ReviewStepsResponse,
   TiebreakGeminiSchema,
   TiebreakPayloadSchema,
   type TiebreakRequest,
@@ -26,7 +34,9 @@ import {
 import {
   fallbackAnalyzeDoc,
   fallbackBreakdown,
+  fallbackDecideOption,
   fallbackPickNext,
+  fallbackReviewSteps,
   fallbackTiebreak,
   fallbackTopics,
 } from './fallbackService.js';
@@ -368,20 +378,32 @@ export async function generatePickNext(input: PickNextRequest): Promise<PickNext
     return fallbackPickNext(input);
   }
 
-  const taskListText = input.tasks
+  const candidateTasks =
+    input.rejectedTaskId && input.tasks.length > 1
+      ? input.tasks.filter((t) => t.id !== input.rejectedTaskId)
+      : input.tasks;
+
+  const taskListText = candidateTasks
     .map(
       (t) =>
         `- id="${t.id}" | título="${t.title}" | esforço=${t.effortMinutes}m${t.deadline ? ` | prazo="${t.deadline}"` : ''}`,
     )
     .join('\n');
 
+  const disagreementNote = input.disagreementReason
+    ? `A estudante discordou da sugestão anterior pelo seguinte motivo: "${input.disagreementReason}". Respeita esse motivo ao escolher uma alternativa e responde com empatia.`
+    : '';
+
   const prompt = [
     `Tempo disponível agora: ${input.availableMinutes} minutos.`,
     `Nível de energia atual: ${input.energy}.`,
+    disagreementNote,
     'Lista de tarefas candidatas:',
     taskListText,
-    'Escolhe exatamente 1 tarefa da lista acima (usa o id exato) adequada ao tempo e energia atuais, e escreve 1 frase calma a justificar.',
-  ].join('\n');
+    'Escolhe exatamente 1 tarefa da lista acima (usa o id exato) adequada ao tempo, energia e feedback atuais, e escreve 1 frase calma a justificar.',
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   try {
     const { data, model } = await callStructuredGemini(
@@ -389,7 +411,7 @@ export async function generatePickNext(input: PickNextRequest): Promise<PickNext
       PickNextGeminiSchema,
       PickNextPayloadSchema,
     );
-    const exists = input.tasks.some((t) => t.id === data.chosenTaskId);
+    const exists = candidateTasks.some((t) => t.id === data.chosenTaskId);
     if (!exists) {
       return fallbackPickNext(input);
     }
@@ -443,5 +465,95 @@ export async function generateAnalyzeDoc(input: AnalyzeDocRequest): Promise<Anal
   } catch (err) {
     console.warn('[Veredito AI] Fallback em /analyze-doc:', err instanceof Error ? err.message : err);
     return fallbackAnalyzeDoc(input);
+  }
+}
+
+export async function generateDecideOption(input: DecideOptionRequest): Promise<DecideOptionResponse> {
+  if (!env.isGeminiConfigured) {
+    return fallbackDecideOption(input);
+  }
+
+  const hasDisagreement = Boolean(input.disagreementReason && input.disagreementReason.trim().length > 0);
+  const pool =
+    input.previousOptionId && input.options.length > 1
+      ? input.options.filter((o) => o.id !== input.previousOptionId)
+      : input.options;
+
+  const optionsText = pool.map((o) => `- id="${o.id}" | "${o.label}"`).join('\n');
+
+  const prompt = hasDisagreement
+    ? [
+        'A estudante pediu para decidir entre opções do dia a dia, mas DISCORDOU da sugestão anterior.',
+        `Motivo dado pela estudante: "${input.disagreementReason}".`,
+        'Opções disponíveis:',
+        optionsText,
+        'Analisa com calma e empatia o motivo que ela deu. Se uma das opções restantes responder bem ao que ela sente, escolhe esse id; se nenhuma fizer sentido para o estado atual dela, devolve chosenOptionId=null e propõe uma conclusão prática (ex.: pausa curta ou ajuste).',
+        'Escreve um breve resumo (reason) e uma conclusão clara (conclusion).',
+      ].join('\n')
+    : [
+        'A estudante está indecisa entre estas opções e pediu "Decidir por mim":',
+        optionsText,
+        'Escolhe exatamente 1 opção (usa o id exato) e escreve um breve resumo (reason, 1-2 frases) explicando o porquê da escolha, mais uma conclusão curta e tranquilizadora (conclusion).',
+      ].join('\n');
+
+  try {
+    const { data, model } = await callStructuredGemini(
+      prompt,
+      DecideOptionGeminiSchema,
+      DecideOptionPayloadSchema,
+    );
+    const validId =
+      data.chosenOptionId === null || pool.some((o) => o.id === data.chosenOptionId);
+    if (!validId) {
+      return fallbackDecideOption(input);
+    }
+    return {
+      source: 'gemini',
+      modelUsed: model,
+      chosenOptionId: data.chosenOptionId,
+      reason: data.reason,
+      conclusion: data.conclusion,
+    };
+  } catch (err) {
+    console.warn('[Veredito AI] Fallback em /decide-option:', err instanceof Error ? err.message : err);
+    return fallbackDecideOption(input);
+  }
+}
+
+export async function generateReviewSteps(input: ReviewStepsRequest): Promise<ReviewStepsResponse> {
+  if (!env.isGeminiConfigured) {
+    return fallbackReviewSteps(input);
+  }
+
+  const stepsText = input.steps
+    .map((s, idx) => `${idx + 1}. "${s.title}" (${s.minutes} min)`)
+    .join('\n');
+
+  const prompt = [
+    `Tarefa principal: "${input.taskTitle}".`,
+    input.energy ? `Energia atual: ${input.energy}.` : '',
+    'A estudante editou os micro-passos abaixo e pede a tua revisão:',
+    stepsText,
+    'Revê estes micro-passos preservando a intenção dela: melhora a clareza se algum estiver vago, garante que o Passo 1 dura apenas 2-3 minutos (arranque sem atrito) e que os restantes têm 5 a 15 minutos concretos.',
+    'Devolve um breve comentário (reviewNote) e a lista revista.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  try {
+    const { data, model } = await callStructuredGemini(
+      prompt,
+      ReviewStepsGeminiSchema,
+      ReviewStepsPayloadSchema,
+    );
+    return {
+      source: 'gemini',
+      modelUsed: model,
+      reviewNote: data.reviewNote,
+      steps: data.steps,
+    };
+  } catch (err) {
+    console.warn('[Veredito AI] Fallback em /review-steps:', err instanceof Error ? err.message : err);
+    return fallbackReviewSteps(input);
   }
 }

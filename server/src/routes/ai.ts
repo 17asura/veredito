@@ -4,14 +4,18 @@ import { env } from '../config/env.js';
 import {
   AnalyzeDocRequestSchema,
   BreakdownRequestSchema,
+  DecideOptionRequestSchema,
   PickNextRequestSchema,
+  ReviewStepsRequestSchema,
   TiebreakRequestSchema,
   TopicsRequestSchema,
 } from '../schemas/aiSchemas.js';
 import {
   generateAnalyzeDoc,
   generateBreakdown,
+  generateDecideOption,
   generatePickNext,
+  generateReviewSteps,
   generateTiebreak,
   generateTopics,
   getActiveFlashModel,
@@ -129,5 +133,37 @@ aiRouter.post('/analyze-doc', async (req: Request, res: Response) => {
   } catch (err) {
     console.error('[Veredito AI] Erro em /analyze-doc:', err);
     res.status(500).json({ error: 'Não foi possível analisar o documento neste momento.' });
+  }
+});
+
+aiRouter.post('/decide-option', async (req: Request, res: Response) => {
+  const parsed = DecideOptionRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    sendValidationError(res, parsed.error);
+    return;
+  }
+
+  try {
+    const result = await generateDecideOption(parsed.data);
+    res.json(result);
+  } catch (err) {
+    console.error('[Veredito AI] Erro em /decide-option:', err);
+    res.status(500).json({ error: 'Não foi possível decidir entre as opções neste momento.' });
+  }
+});
+
+aiRouter.post('/review-steps', async (req: Request, res: Response) => {
+  const parsed = ReviewStepsRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    sendValidationError(res, parsed.error);
+    return;
+  }
+
+  try {
+    const result = await generateReviewSteps(parsed.data);
+    res.json(result);
+  } catch (err) {
+    console.error('[Veredito AI] Erro em /review-steps:', err);
+    res.status(500).json({ error: 'Não foi possível rever os micro-passos neste momento.' });
   }
 });

@@ -3,8 +3,12 @@ import type {
   AnalyzeDocResponse,
   BreakdownRequest,
   BreakdownResponse,
+  DecideOptionRequest,
+  DecideOptionResponse,
   PickNextRequest,
   PickNextResponse,
+  ReviewStepsRequest,
+  ReviewStepsResponse,
   TiebreakRequest,
   TiebreakResponse,
   TopicsRequest,
@@ -230,14 +234,21 @@ export function fallbackTiebreak(input: TiebreakRequest): TiebreakResponse {
 }
 
 export function fallbackPickNext(input: PickNextRequest): PickNextResponse {
-  const sorted = [...input.tasks].sort((a, b) => {
+  const candidateTasks =
+    input.rejectedTaskId && input.tasks.length > 1
+      ? input.tasks.filter((t) => t.id !== input.rejectedTaskId)
+      : input.tasks;
+
+  const reasonLower = (input.disagreementReason ?? '').toLowerCase();
+
+  const sorted = [...candidateTasks].sort((a, b) => {
     const scoreTask = (t: typeof a) => {
       let score = 0;
       const fitsTime = t.effortMinutes <= input.availableMinutes;
       score += fitsTime ? 50 : -Math.abs(t.effortMinutes - input.availableMinutes);
 
-      if (input.energy === 'baixa') {
-        score += Math.max(0, 35 - t.effortMinutes);
+      if (input.energy === 'baixa' || reasonLower.includes('cans') || reasonLower.includes('curt') || reasonLower.includes('long')) {
+        score += Math.max(0, 40 - t.effortMinutes);
       } else if (input.energy === 'media') {
         score += 25 - Math.abs(25 - t.effortMinutes) * 0.5;
       } else {
@@ -256,8 +267,9 @@ export function fallbackPickNext(input: PickNextRequest): PickNextResponse {
   const energyLabel =
     input.energy === 'baixa' ? 'energia baixa' : input.energy === 'media' ? 'energia média' : 'energia alta';
 
-  const reason =
-    chosen.effortMinutes <= input.availableMinutes
+  const reason = input.disagreementReason
+    ? `Tendo em conta o que indicaste ("${input.disagreementReason}"), esta alternativa de ${chosen.effortMinutes}m ajusta-se melhor ao teu ritmo atual.`
+    : chosen.effortMinutes <= input.availableMinutes
       ? `Esta tarefa pede cerca de ${chosen.effortMinutes} minutos e encaixa bem nos teus ${input.availableMinutes} minutos disponíveis com ${energyLabel}.`
       : `É a opção mais prioritária neste momento; podes avançar apenas os primeiros ${input.availableMinutes} minutos sem precisar de a fechar hoje.`;
 
@@ -331,5 +343,119 @@ export function fallbackAnalyzeDoc(input: AnalyzeDocRequest): AnalyzeDocResponse
       headings[0] && headings[0].length >= 6
         ? headings[0].slice(0, 140)
         : `Análise crítica sobre ${baseName || 'documento jurídico'}`,
+  };
+}
+
+export function fallbackDecideOption(input: DecideOptionRequest): DecideOptionResponse {
+  const hasDisagreement = Boolean(input.disagreementReason && input.disagreementReason.trim().length > 0);
+  const pool =
+    input.previousOptionId && input.options.length > 1
+      ? input.options.filter((o) => o.id !== input.previousOptionId)
+      : input.options;
+
+  if (!hasDisagreement) {
+    const scored = [...pool].sort((a, b) => {
+      const scoreOpt = (label: string) => {
+        const lower = label.toLowerCase();
+        let score = 0;
+        if (lower.includes('esquema') || lower.includes('sumário') || lower.includes('rápid') || lower.includes('5 min')) score += 15;
+        if (lower.includes('água') || lower.includes('pausa') || lower.includes('chá')) score += 10;
+        return score;
+      };
+      return scoreOpt(b.label) - scoreOpt(a.label);
+    });
+    const chosen = scored[0] ?? pool[Math.floor(Math.random() * pool.length)];
+
+    return {
+      source: 'fallback',
+      chosenOptionId: chosen.id,
+      reason: `"${chosen.label}" reduz o atrito inicial e dá-te um ponto de partida concreto sem exigir compromisso pesado.`,
+      conclusion: 'Avança com esta escolha durante alguns minutos — se sentires resistência genuína, diz-me o motivo abaixo para ajustarmos.',
+    };
+  }
+
+  const reasonText = input.disagreementReason!.trim();
+  const reasonLower = reasonText.toLowerCase();
+
+  if (reasonLower.includes('nenhum') || reasonLower.includes('cansad') || reasonLower.includes('exausta') || reasonLower.includes('parar')) {
+    const gentleOption = pool.find((o) => {
+      const l = o.label.toLowerCase();
+      return l.includes('pausa') || l.includes('água') || l.includes('chá') || l.includes('volta') || l.includes('5');
+    });
+
+    if (gentleOption) {
+      return {
+        source: 'fallback',
+        chosenOptionId: gentleOption.id,
+        reason: `Percebo que estás com pouca margem de esforço agora ("${reasonText}"). Entre as restantes, "${gentleOption.label}" pede o mínimo de desgaste.`,
+        conclusion: `Conclusão: faz apenas "${gentleOption.label}" primeiro para recuperar fôlego antes de decidir mais nada.`,
+      };
+    }
+
+    return {
+      source: 'fallback',
+      chosenOptionId: null,
+      reason: `O que partilhaste ("${reasonText}") mostra que forçar uma destas opções agora só vai aumentar a resistência.`,
+      conclusion: 'Conclusão: faz uma pausa breve de 5 minutos sem ecrã e volta só quando escolheres uma micro-ação leve.',
+    };
+  }
+
+  const pickedAlternative =
+    pool.find((o) => {
+      const l = o.label.toLowerCase();
+      if (reasonLower.includes('long') || reasonLower.includes('difícil') || reasonLower.includes('pesad')) {
+        return l.includes('esquema') || l.includes('sumário') || l.includes('rápid') || l.includes('curt') || l.includes('10');
+      }
+      if (reasonLower.includes('prátic') || reasonLower.includes('jurisprud')) {
+        return l.includes('dgsi') || l.includes('acórd') || l.includes('sumário');
+      }
+      return false;
+    }) ?? pool[0];
+
+  if (!pickedAlternative) {
+    return {
+      source: 'fallback',
+      chosenOptionId: null,
+      reason: `Compreendo o teu motivo ("${reasonText}") e já não restam alternativas diferentes na lista.`,
+      conclusion: 'Conclusão: adiciona uma opção mais leve que respeite o que precisas agora ou encerra por hoje com tranquilidade.',
+    };
+  }
+
+  return {
+    source: 'fallback',
+    chosenOptionId: pickedAlternative.id,
+    reason: `Faz todo o sentido o que disseste ("${reasonText}"). "${pickedAlternative.label}" evita esse bloqueio e mantém o foco acessível.`,
+    conclusion: `Conclusão: troca para "${pickedAlternative.label}" e experimenta apenas os primeiros minutos.`,
+  };
+}
+
+export function fallbackReviewSteps(input: ReviewStepsRequest): ReviewStepsResponse {
+  const reviewed = input.steps.map((s, idx) => {
+    const cleanTitle = s.title.trim();
+    if (idx === 0) {
+      const cappedMinutes = Math.min(3, Math.max(2, s.minutes));
+      const needsEasyStart = s.minutes > 5;
+      return {
+        title: needsEasyStart
+          ? `Começar em 2 minutos: ${cleanTitle.charAt(0).toLowerCase()}${cleanTitle.slice(1)}`
+          : cleanTitle,
+        minutes: cappedMinutes,
+      };
+    }
+    return {
+      title: cleanTitle,
+      minutes: Math.min(15, Math.max(5, s.minutes)),
+    };
+  });
+
+  const totalMins = reviewed.reduce((acc, s) => acc + s.minutes, 0);
+  const adjustedFirst = input.steps[0] && input.steps[0].minutes > 3;
+
+  return {
+    source: 'fallback',
+    reviewNote: adjustedFirst
+      ? `Passos revistos (${totalMins} min no total): ajustei o Passo 1 para ${reviewed[0].minutes} minutos para garantir um arranque sem atrito.`
+      : `Os teus ${reviewed.length} micro-passos estão bem equilibrados (${totalMins} min no total) e prontos para o Modo Agora.`,
+    steps: reviewed,
   };
 }

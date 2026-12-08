@@ -154,6 +154,8 @@ export const PickNextRequestSchema = z.object({
   tasks: z.array(PickNextTaskItemSchema).min(1, 'A fila não tem tarefas disponíveis.').max(30),
   availableMinutes: z.number().int().min(5).max(240),
   energy: EnergySchema,
+  rejectedTaskId: z.string().min(1).optional(),
+  disagreementReason: z.string().trim().max(300).optional(),
 });
 
 export const PickNextPayloadSchema = z.object({
@@ -236,4 +238,89 @@ export const AnalyzeDocGeminiSchema: Schema = {
     },
   },
   required: ['shortSummary', 'decisionAngle', 'keyPoints', 'suggestedNextStep', 'suggestedTopicTitle'],
+};
+
+// 6. Decide Option (Sortear — Decidir por mim + Discordância)
+export const DecideOptionItemSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().trim().min(1).max(240),
+});
+
+export const DecideOptionRequestSchema = z.object({
+  options: z.array(DecideOptionItemSchema).min(1, 'Adiciona pelo menos 1 opção.').max(20),
+  previousOptionId: z.string().min(1).optional(),
+  disagreementReason: z.string().trim().max(360).optional(),
+});
+
+export const DecideOptionPayloadSchema = z.object({
+  chosenOptionId: z.string().nullable(),
+  reason: z.string().trim().min(6).max(320),
+  conclusion: z.string().trim().min(6).max(360),
+});
+
+export type DecideOptionRequest = z.infer<typeof DecideOptionRequestSchema>;
+export type DecideOptionResponse = z.infer<typeof DecideOptionPayloadSchema> & {
+  source: 'gemini' | 'fallback';
+  modelUsed?: string;
+};
+
+export const DecideOptionGeminiSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    chosenOptionId: {
+      type: Type.STRING,
+      nullable: true,
+      description: 'O id exato de uma das opções fornecidas, ou null se nenhuma fizer sentido após o motivo dado.',
+    },
+    reason: {
+      type: Type.STRING,
+      description: 'Breve resumo (1-2 frases em PT-PT) do porquê desta escolha ou da leitura do motivo.',
+    },
+    conclusion: {
+      type: Type.STRING,
+      description: 'Conclusão calma e prática em 1-2 frases para a utilizadora avançar sem dúvidas.',
+    },
+  },
+  required: ['chosenOptionId', 'reason', 'conclusion'],
+};
+
+// 7. Review Steps (Desbloquear — Revisão dos micro-passos editados pela utilizadora)
+export const ReviewStepsRequestSchema = z.object({
+  taskTitle: z.string().trim().min(2).max(240),
+  steps: z.array(BreakdownStepSchema).min(1, 'Adiciona pelo menos 1 passo para rever.').max(8),
+  energy: EnergySchema.optional(),
+});
+
+export const ReviewStepsPayloadSchema = z.object({
+  reviewNote: z.string().trim().min(6).max(320),
+  steps: z.array(BreakdownStepSchema).min(1).max(8),
+});
+
+export type ReviewStepsRequest = z.infer<typeof ReviewStepsRequestSchema>;
+export type ReviewStepsResponse = z.infer<typeof ReviewStepsPayloadSchema> & {
+  source: 'gemini' | 'fallback';
+  modelUsed?: string;
+};
+
+export const ReviewStepsGeminiSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    reviewNote: {
+      type: Type.STRING,
+      description: 'Comentário breve e encorajador (1-2 frases em PT-PT) sobre a revisão feita aos micro-passos.',
+    },
+    steps: {
+      type: Type.ARRAY,
+      description: 'Lista revista dos micro-passos, mantendo a intenção da utilizadora mas garantindo passo 1 de 2-3 min e passos concretos.',
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          title: { type: Type.STRING },
+          minutes: { type: Type.INTEGER },
+        },
+        required: ['title', 'minutes'],
+      },
+    },
+  },
+  required: ['reviewNote', 'steps'],
 };

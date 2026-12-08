@@ -45,10 +45,17 @@ export function AgoraView({
   const [breakingDown, setBreakingDown] = useState(false);
   const [showPickNext, setShowPickNext] = useState(false);
   const [pickingNext, setPickingNext] = useState(false);
+  const [lastPickParams, setLastPickParams] = useState<{
+    energy: EnergyLevel;
+    availableMinutes: number;
+  } | null>(null);
+  const [showPickDisagree, setShowPickDisagree] = useState(false);
+  const [pickDisagreeText, setPickDisagreeText] = useState('');
   const [aiNote, setAiNote] = useState<{
     text: string;
     source: AiSource;
     modelUsed?: string;
+    kind?: 'pick' | 'breakdown';
   } | null>(null);
   const [calmFeedback, setCalmFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -93,7 +100,13 @@ export function AgoraView({
         energy: 'baixa',
       });
       onSetTaskSteps(activeTask.id, res.steps);
-      setAiNote({ text: res.encouragement, source: res.source, modelUsed: res.modelUsed });
+      setAiNote({
+        text: res.encouragement,
+        source: res.source,
+        modelUsed: res.modelUsed,
+        kind: 'breakdown',
+      });
+      setShowPickDisagree(false);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Não foi possível dividir a tarefa.');
     } finally {
@@ -101,10 +114,15 @@ export function AgoraView({
     }
   };
 
-  const handlePickNext = async (energy: EnergyLevel, availableMinutes: number) => {
+  const handlePickNext = async (
+    energy: EnergyLevel,
+    availableMinutes: number,
+    disagreement?: { rejectedTaskId: string; reason: string },
+  ) => {
     if (tasks.length === 0) return;
     setPickingNext(true);
     setErrorMsg(null);
+    setLastPickParams({ energy, availableMinutes });
     try {
       const res = await api.pickNextTask({
         tasks: tasks.map((t) => ({
@@ -115,10 +133,19 @@ export function AgoraView({
         })),
         availableMinutes,
         energy,
+        rejectedTaskId: disagreement?.rejectedTaskId,
+        disagreementReason: disagreement?.reason,
       });
       onSelectTask(res.chosenTaskId);
-      setAiNote({ text: res.reason, source: res.source, modelUsed: res.modelUsed });
+      setAiNote({
+        text: res.reason,
+        source: res.source,
+        modelUsed: res.modelUsed,
+        kind: 'pick',
+      });
       setShowPickNext(false);
+      setShowPickDisagree(false);
+      setPickDisagreeText('');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Não foi possível escolher a próxima tarefa.');
     } finally {
@@ -255,6 +282,74 @@ export function AgoraView({
               <div className="mt-4 flex flex-col items-center gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-page)] px-4 py-3 text-center">
                 <AiSourceBadge source={aiNote.source} modelUsed={aiNote.modelUsed} />
                 <p className="text-sm leading-relaxed text-[var(--text-muted)]">{aiNote.text}</p>
+
+                {aiNote.kind === 'pick' && tasks.length > 1 && lastPickParams && (
+                  <div className="w-full pt-1">
+                    {!showPickDisagree ? (
+                      <button
+                        type="button"
+                        onClick={() => setShowPickDisagree(true)}
+                        className="text-xs text-[var(--text-muted)] underline-offset-4 hover:text-[var(--text-main)] hover:underline cursor-pointer"
+                      >
+                        Não concordo — escolher outra
+                      </button>
+                    ) : (
+                      <div className="mt-2 space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-3 text-left">
+                        <p className="text-[11px] font-medium text-[var(--text-main)]">
+                          Porque esta tarefa não encaixa agora?
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {['Demasiado longa', 'Sem energia para isto', 'Outra prioridade'].map(
+                            (chip) => (
+                              <button
+                                key={chip}
+                                type="button"
+                                disabled={pickingNext}
+                                onClick={() =>
+                                  handlePickNext(
+                                    lastPickParams.energy,
+                                    lastPickParams.availableMinutes,
+                                    { rejectedTaskId: activeTask.id, reason: chip },
+                                  )
+                                }
+                                className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1 text-[11px] hover:border-[var(--accent-primary)] cursor-pointer"
+                              >
+                                {chip}
+                              </button>
+                            ),
+                          )}
+                        </div>
+                        <div className="flex gap-1.5">
+                          <input
+                            type="text"
+                            value={pickDisagreeText}
+                            onChange={(e) => setPickDisagreeText(e.target.value)}
+                            placeholder="Ou explica o motivo…"
+                            className="min-w-0 flex-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-1 text-xs outline-none"
+                          />
+                          <button
+                            type="button"
+                            disabled={!pickDisagreeText.trim() || pickingNext}
+                            onClick={() =>
+                              handlePickNext(
+                                lastPickParams.energy,
+                                lastPickParams.availableMinutes,
+                                { rejectedTaskId: activeTask.id, reason: pickDisagreeText.trim() },
+                              )
+                            }
+                            className="rounded-full px-3 py-1 text-xs font-medium disabled:opacity-50 cursor-pointer"
+                            style={{
+                              backgroundColor: 'var(--accent-primary)',
+                              color: 'var(--accent-primary-text)',
+                            }}
+                          >
+                            Ajustar
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 

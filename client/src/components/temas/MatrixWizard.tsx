@@ -119,7 +119,7 @@ export function MatrixWizard({
                 <span className="text-xs font-medium text-[var(--text-muted)]">
                   {pos + 1}.º lugar
                 </span>
-                <p className="truncate text-sm font-medium">{entry.candidate.title}</p>
+                <p className="break-words text-sm font-medium leading-snug">{entry.candidate.title}</p>
               </div>
               <span
                 className="shrink-0 rounded-full px-3 py-1 text-xs font-semibold tabular-nums"

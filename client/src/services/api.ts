@@ -6,8 +6,10 @@ import type {
   AuthMeResponse,
   AuthUser,
   BreakdownResponse,
+  DecideOptionResponse,
   EnergyLevel,
   PickNextResponse,
+  ReviewStepsResponse,
   TiebreakResponse,
   TopicsResponse,
 } from '../types/veredito';
@@ -115,6 +117,8 @@ export const api = {
     }>;
     availableMinutes: number;
     energy: EnergyLevel;
+    rejectedTaskId?: string;
+    disagreementReason?: string;
   }): Promise<PickNextResponse> {
     return requestJson<PickNextResponse>('/api/ai/pick-next', {
       method: 'POST',
@@ -128,6 +132,28 @@ export const api = {
     goal?: AnalyzeDocGoal;
   }): Promise<AnalyzeDocResponse> {
     return requestJson<AnalyzeDocResponse>('/api/ai/analyze-doc', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  decideOption(payload: {
+    options: Array<{ id: string; label: string }>;
+    previousOptionId?: string;
+    disagreementReason?: string;
+  }): Promise<DecideOptionResponse> {
+    return requestJson<DecideOptionResponse>('/api/ai/decide-option', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  reviewSteps(payload: {
+    taskTitle: string;
+    steps: Array<{ title: string; minutes: number }>;
+    energy?: EnergyLevel;
+  }): Promise<ReviewStepsResponse> {
+    return requestJson<ReviewStepsResponse>('/api/ai/review-steps', {
       method: 'POST',
       body: JSON.stringify(payload),
     });

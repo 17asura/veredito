@@ -134,3 +134,18 @@ export interface AnalyzeDocResponse {
   suggestedNextStep: string;
   suggestedTopicTitle?: string;
 }
+
+export interface DecideOptionResponse {
+  source: AiSource;
+  modelUsed?: string;
+  chosenOptionId: string | null;
+  reason: string;
+  conclusion: string;
+}
+
+export interface ReviewStepsResponse {
+  source: AiSource;
+  modelUsed?: string;
+  reviewNote: string;
+  steps: Array<{ title: string; minutes: number }>;
+}
