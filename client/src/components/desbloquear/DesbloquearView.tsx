@@ -51,6 +51,7 @@ export function DesbloquearView({
   const [resultTitle, setResultTitle] = useState('');
   const [encouragement, setEncouragement] = useState('');
   const [source, setSource] = useState<AiSource>('fallback');
+  const [modelUsed, setModelUsed] = useState<string | undefined>(undefined);
   const [steps, setSteps] = useState<EditableStep[]>([]);
 
   const runBreakdown = async (title: string) => {
@@ -66,6 +67,7 @@ export function DesbloquearView({
       setResultTitle(clean);
       setEncouragement(res.encouragement);
       setSource(res.source);
+      setModelUsed(res.modelUsed);
       setSteps(
         res.steps.map((s, idx) => ({
           id: `edit-step-${idx}-${Date.now()}`,
@@ -235,7 +237,7 @@ export function DesbloquearView({
             <span className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
               Micro-passos editáveis
             </span>
-            <AiSourceBadge source={source} />
+            <AiSourceBadge source={source} modelUsed={modelUsed} />
           </div>
 
           {encouragement && (

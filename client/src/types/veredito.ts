@@ -65,24 +65,28 @@ export interface VereditoBackupData {
 export interface AiStatusResponse {
   configured: boolean;
   model: string;
+  flashModels?: string[];
 }
 
 export interface AiTestResponse {
   ok: boolean;
   configured: boolean;
   model: string;
+  flashModels?: string[];
   message: string;
   latencyMs?: number;
 }
 
 export interface BreakdownResponse {
   source: AiSource;
+  modelUsed?: string;
   encouragement: string;
   steps: Array<{ title: string; minutes: number }>;
 }
 
 export interface TopicsResponse {
   source: AiSource;
+  modelUsed?: string;
   proposals: Array<{
     title: string;
     researchQuestion: string;
@@ -96,6 +100,7 @@ export interface TopicsResponse {
 
 export interface TiebreakResponse {
   source: AiSource;
+  modelUsed?: string;
   decidingQuestion: string;
   optionALean: string;
   optionBLean: string;
@@ -103,6 +108,7 @@ export interface TiebreakResponse {
 
 export interface PickNextResponse {
   source: AiSource;
+  modelUsed?: string;
   chosenTaskId: string;
   reason: string;
 }
@@ -121,6 +127,7 @@ export type AnalyzeDocGoal = 'tema' | 'tarefa' | 'leitura';
 
 export interface AnalyzeDocResponse {
   source: AiSource;
+  modelUsed?: string;
   shortSummary: string;
   decisionAngle: string;
   keyPoints: string[];

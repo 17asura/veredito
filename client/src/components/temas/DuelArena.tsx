@@ -244,7 +244,7 @@ export function DuelArena({
               <span className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
                 Pergunta de desempate
               </span>
-              <AiSourceBadge source={tiebreak.source} />
+              <AiSourceBadge source={tiebreak.source} modelUsed={tiebreak.modelUsed} />
             </div>
             <p className="font-editorial text-lg leading-snug font-medium">
               {tiebreak.decidingQuestion}

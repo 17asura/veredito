@@ -1,4 +1,4 @@
-import { GoogleGenAI, type Schema } from '@google/genai';
+import { GoogleGenAI, Type, type Schema } from '@google/genai';
 import { z } from 'zod';
 import { env } from '../config/env.js';
 import {
@@ -39,7 +39,12 @@ const SYSTEM_INSTRUCTION_PT = [
   'Responde estritamente no formato JSON pedido pelo esquema.',
 ].join(' ');
 
+const PER_MODEL_TIMEOUT_MS = 9000;
+
 let clientInstance: GoogleGenAI | null = null;
+let lastHealthyModel: string | null = null;
+const modelCooldownUntil = new Map<string, number>();
+const modelsWithoutThinking = new Set<string>();
 
 function getClient(): GoogleGenAI | null {
   if (!env.isGeminiConfigured) {
@@ -51,40 +56,155 @@ function getClient(): GoogleGenAI | null {
   return clientInstance;
 }
 
+export function getActiveFlashModel(): string {
+  return lastHealthyModel ?? env.geminiModel;
+}
+
+function getOrderedFlashModels(): string[] {
+  const now = Date.now();
+  const available = env.geminiFlashModels.filter((m) => {
+    const until = modelCooldownUntil.get(m);
+    return !until || until <= now;
+  });
+
+  const pool = available.length > 0 ? available : [...env.geminiFlashModels];
+  if (lastHealthyModel && pool.includes(lastHealthyModel)) {
+    return [lastHealthyModel, ...pool.filter((m) => m !== lastHealthyModel)];
+  }
+  return pool;
+}
+
+function isInvalidKeyError(msg: string): boolean {
+  const lower = msg.toLowerCase();
+  return (
+    lower.includes('api_key_invalid') ||
+    lower.includes('api key not valid') ||
+    lower.includes('permission_denied') ||
+    lower.includes('401') ||
+    lower.includes('403')
+  );
+}
+
+function isThinkingUnsupportedError(msg: string): boolean {
+  const lower = msg.toLowerCase();
+  return lower.includes('thinking') && (lower.includes('400') || lower.includes('not support') || lower.includes('invalid'));
+}
+
+function recordModelFailure(model: string, errMsg: string) {
+  const lower = errMsg.toLowerCase();
+  const now = Date.now();
+
+  if (lower.includes('404') || lower.includes('not_found') || lower.includes('not found')) {
+    modelCooldownUntil.set(model, now + 30 * 60 * 1000); // 30 min se modelo não existir
+  } else if (lower.includes('429') || lower.includes('quota') || lower.includes('rate') || lower.includes('resource_exhausted')) {
+    modelCooldownUntil.set(model, now + 60 * 1000); // 60s em rate limit
+  } else {
+    modelCooldownUntil.set(model, now + 20 * 1000); // 20s em erro transitório / timeout
+  }
+
+  if (lastHealthyModel === model) {
+    lastHealthyModel = null;
+  }
+}
+
+async function generateWithTimeout(
+  client: GoogleGenAI,
+  model: string,
+  prompt: string,
+  responseSchema: Schema,
+  temperature: number,
+  useThinkingZero: boolean,
+): Promise<string> {
+  const config: Record<string, unknown> = {
+    systemInstruction: SYSTEM_INSTRUCTION_PT,
+    responseMimeType: 'application/json',
+    responseSchema,
+    temperature,
+    maxOutputTokens: 1024,
+    httpOptions: { timeout: PER_MODEL_TIMEOUT_MS },
+  };
+
+  if (useThinkingZero && !modelsWithoutThinking.has(model) && !model.includes('2.0')) {
+    config.thinkingConfig = { thinkingBudget: 0 };
+  }
+
+  const callPromise = client.models.generateContent({
+    model,
+    contents: prompt,
+    config,
+  });
+
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`TIMEOUT_AFTER_${PER_MODEL_TIMEOUT_MS}MS`));
+    }, PER_MODEL_TIMEOUT_MS + 500);
+    timer.unref?.();
+  });
+
+  const response = await Promise.race([callPromise, timeoutPromise]);
+  const rawText = response.text?.trim();
+  if (!rawText) {
+    throw new Error('EMPTY_GEMINI_RESPONSE');
+  }
+  return rawText;
+}
+
 async function callStructuredGemini<T>(
   prompt: string,
   responseSchema: Schema,
   zodSchema: z.ZodType<T>,
-): Promise<T> {
+  temperature = 0.25,
+): Promise<{ data: T; model: string }> {
   const client = getClient();
   if (!client) {
     throw new Error('GEMINI_NOT_CONFIGURED');
   }
 
-  const response = await client.models.generateContent({
-    model: env.geminiModel,
-    contents: prompt,
-    config: {
-      systemInstruction: SYSTEM_INSTRUCTION_PT,
-      responseMimeType: 'application/json',
-      responseSchema,
-      temperature: 0.35,
-    },
-  });
+  const candidates = getOrderedFlashModels();
+  let lastError: unknown;
 
-  const rawText = response.text?.trim();
-  if (!rawText) {
-    throw new Error('EMPTY_GEMINI_RESPONSE');
+  for (const model of candidates) {
+    try {
+      let rawText: string;
+      try {
+        rawText = await generateWithTimeout(client, model, prompt, responseSchema, temperature, true);
+      } catch (innerErr) {
+        const innerMsg = innerErr instanceof Error ? innerErr.message : String(innerErr);
+        if (isThinkingUnsupportedError(innerMsg)) {
+          modelsWithoutThinking.add(model);
+          rawText = await generateWithTimeout(client, model, prompt, responseSchema, temperature, false);
+        } else {
+          throw innerErr;
+        }
+      }
+
+      const parsedJson: unknown = JSON.parse(rawText);
+      const data = zodSchema.parse(parsedJson);
+
+      lastHealthyModel = model;
+      modelCooldownUntil.delete(model);
+      return { data, model };
+    } catch (err) {
+      lastError = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(`[Veredito AI] Falha no modelo "${model}": ${msg}`);
+
+      if (isInvalidKeyError(msg)) {
+        throw err;
+      }
+
+      recordModelFailure(model, msg);
+    }
   }
 
-  const parsedJson: unknown = JSON.parse(rawText);
-  return zodSchema.parse(parsedJson);
+  throw lastError instanceof Error ? lastError : new Error('ALL_FLASH_MODELS_FAILED');
 }
 
 export async function testGeminiConnection(): Promise<{
   ok: boolean;
   configured: boolean;
   model: string;
+  flashModels: string[];
   message: string;
   latencyMs?: number;
 }> {
@@ -92,55 +212,53 @@ export async function testGeminiConnection(): Promise<{
     return {
       ok: false,
       configured: false,
-      model: env.geminiModel,
+      model: getActiveFlashModel(),
+      flashModels: env.geminiFlashModels,
       message: 'Chave API Gemini não configurada no servidor. O modo de fallback local está ativo.',
     };
   }
 
   const startedAt = Date.now();
   try {
-    const client = getClient();
-    if (!client) {
-      throw new Error('Cliente não inicializado.');
-    }
-
-    const pingSchema = {
-      type: BreakdownGeminiSchema.type,
+    const pingSchema: Schema = {
+      type: Type.OBJECT,
       properties: {
-        status: { type: BreakdownGeminiSchema.properties!.encouragement.type },
+        status: { type: Type.STRING },
       },
       required: ['status'],
-    } as Schema;
+    };
 
-    await client.models.generateContent({
-      model: env.geminiModel,
-      contents: 'Responde apenas com status "ok" em JSON.',
-      config: {
-        systemInstruction: SYSTEM_INSTRUCTION_PT,
-        responseMimeType: 'application/json',
-        responseSchema: pingSchema,
-        temperature: 0,
-      },
-    });
+    const pingZod = z.object({ status: z.string().min(1) });
+    const result = await callStructuredGemini(
+      'Responde apenas com status "ok" em JSON.',
+      pingSchema,
+      pingZod,
+      0,
+    );
 
     return {
       ok: true,
       configured: true,
-      model: env.geminiModel,
+      model: result.model,
+      flashModels: env.geminiFlashModels,
       latencyMs: Date.now() - startedAt,
-      message: 'Ligação à API Gemini validada com sucesso.',
+      message: `Ligação validada com ${result.model}. Retry ativo em ${env.geminiFlashModels.length} modelos Flash.`,
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Erro desconhecido';
-    const isQuota = message.includes('429') || message.toLowerCase().includes('quota') || message.toLowerCase().includes('rate');
+    const isQuota =
+      message.includes('429') ||
+      message.toLowerCase().includes('quota') ||
+      message.toLowerCase().includes('rate');
     return {
       ok: false,
       configured: true,
-      model: env.geminiModel,
+      model: getActiveFlashModel(),
+      flashModels: env.geminiFlashModels,
       latencyMs: Date.now() - startedAt,
       message: isQuota
-        ? 'Limite de pedidos (429) atingido na API Gemini. O fallback local mantém a app funcional.'
-        : `Não foi possível validar o modelo "${env.geminiModel}". O fallback local mantém a app funcional.`,
+        ? 'Limite de pedidos (429) atingido nos modelos Flash. O fallback local mantém a app funcional.'
+        : 'Nenhum dos modelos Flash respondeu com esta chave. O fallback local mantém a app funcional.',
     };
   }
 }
@@ -164,9 +282,14 @@ export async function generateBreakdown(input: BreakdownRequest): Promise<Breakd
     .join('\n');
 
   try {
-    const data = await callStructuredGemini(prompt, BreakdownGeminiSchema, BreakdownPayloadSchema);
+    const { data, model } = await callStructuredGemini(
+      prompt,
+      BreakdownGeminiSchema,
+      BreakdownPayloadSchema,
+    );
     return {
       source: 'gemini',
+      modelUsed: model,
       encouragement: data.encouragement,
       steps: data.steps,
     };
@@ -193,9 +316,14 @@ export async function generateTopics(input: TopicsRequest): Promise<TopicsRespon
     .join('\n');
 
   try {
-    const data = await callStructuredGemini(prompt, TopicsGeminiSchema, TopicsPayloadSchema);
+    const { data, model } = await callStructuredGemini(
+      prompt,
+      TopicsGeminiSchema,
+      TopicsPayloadSchema,
+    );
     return {
       source: 'gemini',
+      modelUsed: model,
       proposals: data.proposals,
     };
   } catch (err) {
@@ -217,9 +345,14 @@ export async function generateTiebreak(input: TiebreakRequest): Promise<Tiebreak
   ].join('\n');
 
   try {
-    const data = await callStructuredGemini(prompt, TiebreakGeminiSchema, TiebreakPayloadSchema);
+    const { data, model } = await callStructuredGemini(
+      prompt,
+      TiebreakGeminiSchema,
+      TiebreakPayloadSchema,
+    );
     return {
       source: 'gemini',
+      modelUsed: model,
       decidingQuestion: data.decidingQuestion,
       optionALean: data.optionALean,
       optionBLean: data.optionBLean,
@@ -251,13 +384,18 @@ export async function generatePickNext(input: PickNextRequest): Promise<PickNext
   ].join('\n');
 
   try {
-    const data = await callStructuredGemini(prompt, PickNextGeminiSchema, PickNextPayloadSchema);
+    const { data, model } = await callStructuredGemini(
+      prompt,
+      PickNextGeminiSchema,
+      PickNextPayloadSchema,
+    );
     const exists = input.tasks.some((t) => t.id === data.chosenTaskId);
     if (!exists) {
       return fallbackPickNext(input);
     }
     return {
       source: 'gemini',
+      modelUsed: model,
       chosenTaskId: data.chosenTaskId,
       reason: data.reason,
     };
@@ -288,9 +426,14 @@ export async function generateAnalyzeDoc(input: AnalyzeDocRequest): Promise<Anal
   ].join('\n\n');
 
   try {
-    const data = await callStructuredGemini(prompt, AnalyzeDocGeminiSchema, AnalyzeDocPayloadSchema);
+    const { data, model } = await callStructuredGemini(
+      prompt,
+      AnalyzeDocGeminiSchema,
+      AnalyzeDocPayloadSchema,
+    );
     return {
       source: 'gemini',
+      modelUsed: model,
       shortSummary: data.shortSummary,
       decisionAngle: data.decisionAngle,
       keyPoints: data.keyPoints,

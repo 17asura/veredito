@@ -45,7 +45,11 @@ export function AgoraView({
   const [breakingDown, setBreakingDown] = useState(false);
   const [showPickNext, setShowPickNext] = useState(false);
   const [pickingNext, setPickingNext] = useState(false);
-  const [aiNote, setAiNote] = useState<{ text: string; source: AiSource } | null>(null);
+  const [aiNote, setAiNote] = useState<{
+    text: string;
+    source: AiSource;
+    modelUsed?: string;
+  } | null>(null);
   const [calmFeedback, setCalmFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -89,7 +93,7 @@ export function AgoraView({
         energy: 'baixa',
       });
       onSetTaskSteps(activeTask.id, res.steps);
-      setAiNote({ text: res.encouragement, source: res.source });
+      setAiNote({ text: res.encouragement, source: res.source, modelUsed: res.modelUsed });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Não foi possível dividir a tarefa.');
     } finally {
@@ -113,7 +117,7 @@ export function AgoraView({
         energy,
       });
       onSelectTask(res.chosenTaskId);
-      setAiNote({ text: res.reason, source: res.source });
+      setAiNote({ text: res.reason, source: res.source, modelUsed: res.modelUsed });
       setShowPickNext(false);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Não foi possível escolher a próxima tarefa.');
@@ -249,7 +253,7 @@ export function AgoraView({
             {/* Nota de orientação IA / fallback */}
             {aiNote && (
               <div className="mt-4 flex flex-col items-center gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-page)] px-4 py-3 text-center">
-                <AiSourceBadge source={aiNote.source} />
+                <AiSourceBadge source={aiNote.source} modelUsed={aiNote.modelUsed} />
                 <p className="text-sm leading-relaxed text-[var(--text-muted)]">{aiNote.text}</p>
               </div>
             )}

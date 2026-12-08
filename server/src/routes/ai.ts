@@ -14,6 +14,7 @@ import {
   generatePickNext,
   generateTiebreak,
   generateTopics,
+  getActiveFlashModel,
   testGeminiConnection,
 } from '../services/geminiService.js';
 
@@ -30,7 +31,8 @@ function sendValidationError(res: Response, err: ZodError) {
 aiRouter.get('/status', (_req: Request, res: Response) => {
   res.json({
     configured: env.isGeminiConfigured,
-    model: env.geminiModel,
+    model: getActiveFlashModel(),
+    flashModels: env.geminiFlashModels,
   });
 });
 
@@ -43,7 +45,8 @@ aiRouter.post('/test', async (_req: Request, res: Response) => {
     res.status(500).json({
       ok: false,
       configured: env.isGeminiConfigured,
-      model: env.geminiModel,
+      model: getActiveFlashModel(),
+      flashModels: env.geminiFlashModels,
       message: 'Erro interno ao testar a ligação à IA.',
     });
   }

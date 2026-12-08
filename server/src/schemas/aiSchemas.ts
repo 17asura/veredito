@@ -24,6 +24,7 @@ export const BreakdownPayloadSchema = z.object({
 export type BreakdownRequest = z.infer<typeof BreakdownRequestSchema>;
 export type BreakdownResponse = z.infer<typeof BreakdownPayloadSchema> & {
   source: 'gemini' | 'fallback';
+  modelUsed?: string;
 };
 
 export const BreakdownGeminiSchema: Schema = {
@@ -73,6 +74,7 @@ export type TopicsRequest = z.infer<typeof TopicsRequestSchema>;
 export type TopicProposal = z.infer<typeof TopicProposalSchema>;
 export type TopicsResponse = z.infer<typeof TopicsPayloadSchema> & {
   source: 'gemini' | 'fallback';
+  modelUsed?: string;
 };
 
 export const TopicsGeminiSchema: Schema = {
@@ -118,6 +120,7 @@ export const TiebreakPayloadSchema = z.object({
 export type TiebreakRequest = z.infer<typeof TiebreakRequestSchema>;
 export type TiebreakResponse = z.infer<typeof TiebreakPayloadSchema> & {
   source: 'gemini' | 'fallback';
+  modelUsed?: string;
 };
 
 export const TiebreakGeminiSchema: Schema = {
@@ -161,6 +164,7 @@ export const PickNextPayloadSchema = z.object({
 export type PickNextRequest = z.infer<typeof PickNextRequestSchema>;
 export type PickNextResponse = z.infer<typeof PickNextPayloadSchema> & {
   source: 'gemini' | 'fallback';
+  modelUsed?: string;
 };
 
 export const PickNextGeminiSchema: Schema = {
@@ -203,6 +207,7 @@ export const AnalyzeDocPayloadSchema = z.object({
 export type AnalyzeDocRequest = z.infer<typeof AnalyzeDocRequestSchema>;
 export type AnalyzeDocResponse = z.infer<typeof AnalyzeDocPayloadSchema> & {
   source: 'gemini' | 'fallback';
+  modelUsed?: string;
 };
 
 export const AnalyzeDocGeminiSchema: Schema = {

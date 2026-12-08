@@ -205,7 +205,7 @@ export function DocumentAnalyzerCard({
               <span className="font-medium text-[var(--text-main)]">{converted.fileName}</span>
               <span>· {converted.wordCount} palavras em .md</span>
             </div>
-            <AiSourceBadge source={analysis.source} />
+            <AiSourceBadge source={analysis.source} modelUsed={analysis.modelUsed} />
           </div>
 
           <div className="space-y-2">

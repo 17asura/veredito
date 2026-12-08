@@ -3,9 +3,10 @@ import type { AiSource } from '../../types/veredito';
 
 interface AiSourceBadgeProps {
   source: AiSource;
+  modelUsed?: string;
 }
 
-export function AiSourceBadge({ source }: AiSourceBadgeProps) {
+export function AiSourceBadge({ source, modelUsed }: AiSourceBadgeProps) {
   const isGemini = source === 'gemini';
   return (
     <span
@@ -17,12 +18,16 @@ export function AiSourceBadge({ source }: AiSourceBadgeProps) {
       }}
       title={
         isGemini
-          ? 'Resposta estruturada via Google Gemini'
+          ? `Resposta estruturada via Google Gemini (${modelUsed ?? 'Flash'})`
           : 'Resposta gerada localmente (sem ligação ou chave Gemini)'
       }
     >
       {isGemini ? <Sparkles className="h-3 w-3" /> : <Cpu className="h-3 w-3" />}
-      {isGemini ? 'Orientador IA (Gemini)' : 'Sugestão local (fallback)'}
+      {isGemini
+        ? modelUsed
+          ? `IA · ${modelUsed}`
+          : 'Orientador IA (Gemini)'
+        : 'Sugestão local (fallback)'}
     </span>
   );
 }

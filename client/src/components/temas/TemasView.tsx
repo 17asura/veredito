@@ -66,7 +66,10 @@ export function TemasView({
   const [aiArea, setAiArea] = useState('');
   const [aiConstraints, setAiConstraints] = useState('');
   const [generatingAi, setGeneratingAi] = useState(false);
-  const [lastAiSource, setLastAiSource] = useState<AiSource | null>(null);
+  const [lastAiSource, setLastAiSource] = useState<{
+    source: AiSource;
+    modelUsed?: string;
+  } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handleCreateSession = (e: FormEvent) => {
@@ -98,7 +101,7 @@ export function TemasView({
         area: areaToUse,
         constraints: aiConstraints.trim() || undefined,
       });
-      setLastAiSource(res.source);
+      setLastAiSource({ source: res.source, modelUsed: res.modelUsed });
       onAddTopics(
         activeSession.id,
         res.proposals.map((p) => ({
@@ -318,7 +321,12 @@ export function TemasView({
                   Reúne entre 2 e 8 ideias de tema e depois escolhe entre Duelo ou Matriz Jurídica.
                 </p>
               </div>
-              {lastAiSource && <AiSourceBadge source={lastAiSource} />}
+              {lastAiSource && (
+                <AiSourceBadge
+                  source={lastAiSource.source}
+                  modelUsed={lastAiSource.modelUsed}
+                />
+              )}
             </div>
 
             <div className="grid gap-2.5 sm:grid-cols-2">
