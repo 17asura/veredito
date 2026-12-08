@@ -45,6 +45,9 @@ export function App() {
     setTaskSteps,
     completeCurrentMicroStep,
     completeTask,
+    restoreTask,
+    reopenCompletedTask,
+    updateTaskDetails,
     createTopicSession,
     selectTopicSession,
     addTopicsToSession,
@@ -65,6 +68,16 @@ export function App() {
       .catch(() => setAuthUser(null))
       .finally(() => setAuthLoading(false));
   }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && settingsOpen) {
+        setSettingsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [settingsOpen]);
 
   const triggerCelebrate = useCallback((label?: string) => {
     setBurstState((prev) => ({ key: prev.key + 1, label }));
@@ -241,11 +254,15 @@ export function App() {
           {activeTab === 'agora' && (
             <AgoraView
               tasks={state.tasks}
+              completedTasks={state.completedTasks ?? []}
               activeTask={activeTask}
               onAddTask={addTask}
               onSelectTask={selectActiveTask}
               onMoveTask={moveTask}
               onDeleteTask={deleteTask}
+              onRestoreTask={restoreTask}
+              onReopenCompleted={reopenCompletedTask}
+              onUpdateTaskDetails={updateTaskDetails}
               onSetTaskSteps={setTaskSteps}
               onCompleteStep={completeCurrentMicroStep}
               onCompleteTask={completeTask}

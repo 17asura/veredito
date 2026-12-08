@@ -104,6 +104,7 @@ export function createEmptyData(darkMode = false, tourCompleted = false): Veredi
     tourCompleted,
     hasSeedExamples: false,
     tasks: [],
+    completedTasks: [],
     activeTaskId: null,
     topicSessions: [],
     activeSessionId: null,

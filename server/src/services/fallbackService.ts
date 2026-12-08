@@ -16,40 +16,81 @@ import type {
   TopicProposal,
 } from '../schemas/aiSchemas.js';
 
+function pickVariantIndex(seedText: string, total: number, previousValues?: string[], candidateStrings?: string[]): number {
+  let hash = 0;
+  for (let i = 0; i < seedText.length; i++) {
+    hash = (hash * 31 + seedText.charCodeAt(i)) >>> 0;
+  }
+  const startIdx = hash % total;
+  if (!previousValues || previousValues.length === 0 || !candidateStrings) {
+    return startIdx;
+  }
+  const prevSet = new Set(previousValues.map((p) => p.trim().toLowerCase()));
+  for (let offset = 0; offset < total; offset++) {
+    const idx = (startIdx + offset) % total;
+    const candidate = candidateStrings[idx]?.trim().toLowerCase();
+    if (candidate && !prevSet.has(candidate)) {
+      return idx;
+    }
+  }
+  return (startIdx + 1) % total;
+}
+
 export function fallbackBreakdown(input: BreakdownRequest): BreakdownResponse {
-  const titleLower = input.taskTitle.toLowerCase();
+  const titleClean = input.taskTitle.trim();
+  const titleLower = titleClean.toLowerCase();
   const isLowEnergy = input.energy === 'baixa';
   const stepScale = isLowEnergy ? 0.8 : 1;
   const clampMin = (m: number) => Math.max(5, Math.min(15, Math.round(m * stepScale)));
 
-  if (titleLower.includes('tema') || titleLower.includes('disserta')) {
-    return {
+  const topicVariants: BreakdownResponse[] = [
+    {
       source: 'fallback',
       encouragement: 'Não precisas de escolher o tema definitivo hoje; basta reduzir o campo a duas opções viáveis.',
       steps: [
         { title: 'Abrir uma nota em branco e escrever a unidade curricular ou área que mais te atrai', minutes: 2 },
-        { title: 'Listar 3 problemas práticos recentes dessa área (sem julgar ainda a qualidade)', minutes: clampMin(8) },
+        { title: 'Listar 3 problemas práticos recentes dessa área sem julgar ainda a qualidade', minutes: clampMin(8) },
         { title: 'Fazer uma pesquisa rápida na DGSI ou no repositório da faculdade para ver se há fontes', minutes: clampMin(12) },
         { title: 'Riscar a opção mais vaga e sublinhar a pergunta que consegues responder no prazo', minutes: clampMin(6) },
       ],
-    };
-  }
+    },
+    {
+      source: 'fallback',
+      encouragement: 'Começa pelo critério da exequibilidade: um bom tema de Mestrado é um tema delimitado.',
+      steps: [
+        { title: 'Anotar em 2 linhas o prazo e o número aproximado de páginas do trabalho', minutes: 2 },
+        { title: 'Escolher 1 diploma recente ou 1 acórdão controverso como ponto de partida concreto', minutes: clampMin(10) },
+        { title: 'Transformar esse problema numa pergunta direta começada por "Em que medida…"', minutes: clampMin(8) },
+        { title: 'Confirmar que existem pelo menos 3 referências doutrinais portuguesas acessíveis', minutes: clampMin(8) },
+      ],
+    },
+  ];
 
-  if (titleLower.includes('jurisprud') || titleLower.includes('dgsi') || titleLower.includes('tjue') || titleLower.includes('acórd')) {
-    return {
+  const caseLawVariants: BreakdownResponse[] = [
+    {
       source: 'fallback',
       encouragement: 'Trata a pesquisa como uma triagem rápida de 3 decisões, não como um levantamento exaustivo.',
       steps: [
         { title: 'Abrir o portal da DGSI (ou EUR-Lex) e escrever apenas 2 palavras-chave principais', minutes: 2 },
         { title: 'Filtrar pelos últimos 5 anos e abrir apenas os 3 sumários mais relevantes', minutes: clampMin(10) },
         { title: 'Copiar a data, tribunal e 2 linhas da questão decidida para o teu documento de trabalho', minutes: clampMin(10) },
-        { title: 'Anotar numa frase se a decisão apoia ou contraria a tua hipótese inicial', minutes: clampMin(6) },
+        { title: 'Anotar numa frase se cada decisão apoia ou contraria a tua hipótese inicial', minutes: clampMin(6) },
       ],
-    };
-  }
+    },
+    {
+      source: 'fallback',
+      encouragement: 'Não leias acórdãos inteiros à primeira vista; extrai primeiro o sumário e a razão de decidir.',
+      steps: [
+        { title: 'Criar uma tabela simples com 3 colunas: Tribunal/Data, Questão e Sentido da Decisão', minutes: 3 },
+        { title: 'Selecionar 2 decisões do STJ/STA ou TJUE apenas pelos respetivos descritores', minutes: clampMin(10) },
+        { title: 'Sublinhar apenas os parágrafos finais da fundamentação de direito (sem ler todo o relatório)', minutes: clampMin(12) },
+        { title: 'Registar 1 citação curta útil para usar na secção correspondente do texto', minutes: clampMin(6) },
+      ],
+    },
+  ];
 
-  if (titleLower.includes('índice') || titleLower.includes('indice') || titleLower.includes('estrutur')) {
-    return {
+  const outlineVariants: BreakdownResponse[] = [
+    {
       source: 'fallback',
       encouragement: 'Um índice provisório serve apenas para te dar chão firme; podes ajustá-lo depois.',
       steps: [
@@ -58,11 +99,21 @@ export function fallbackBreakdown(input: BreakdownRequest): BreakdownResponse {
         { title: 'Desdobrar apenas o capítulo principal em 2 ou 3 subpontos concretos', minutes: clampMin(10) },
         { title: 'Atribuir uma estimativa aproximada de páginas a cada secção para validar o equilíbrio', minutes: clampMin(6) },
       ],
-    };
-  }
+    },
+    {
+      source: 'fallback',
+      encouragement: 'Pensa no índice como um percurso lógico de resposta à tua pergunta de investigação.',
+      steps: [
+        { title: 'Listar 5 palavras-chave essenciais que não podem faltar no teu texto', minutes: 2 },
+        { title: 'Agrupar essas palavras em 2 capítulos principais + 1 capítulo introdutório breve', minutes: clampMin(8) },
+        { title: 'Escrever uma frase-guia por baixo de cada capítulo a explicar o que vais provar ali', minutes: clampMin(10) },
+        { title: 'Cortar qualquer subponto secundário que fuja à pergunta central', minutes: clampMin(6) },
+      ],
+    },
+  ];
 
-  if (titleLower.includes('introdu') || titleLower.includes('escrever') || titleLower.includes('redig')) {
-    return {
+  const introVariants: BreakdownResponse[] = [
+    {
       source: 'fallback',
       encouragement: 'O primeiro rascunho não tem de ser brilhante — só precisa de existir para poder ser melhorado.',
       steps: [
@@ -71,11 +122,21 @@ export function fallbackBreakdown(input: BreakdownRequest): BreakdownResponse {
         { title: 'Formular a pergunta de investigação numa única frase clara (mesmo que imperfeita)', minutes: clampMin(8) },
         { title: 'Escrever em tópicos a ordem pela qual vais apresentar os argumentos no texto', minutes: clampMin(10) },
       ],
-    };
-  }
+    },
+    {
+      source: 'fallback',
+      encouragement: 'Podes escrever a introdução provisória em 4 parágrafos curtos e só a afinar no final.',
+      steps: [
+        { title: 'Escrever no ficheiro os 4 marcadores: Contexto, Problema, Metodologia, Estrutura', minutes: 2 },
+        { title: 'Preencher o marcador "Problema" com a questão concreta em 2 ou 3 linhas', minutes: clampMin(7) },
+        { title: 'Indicar em 2 linhas que diplomas e jurisprudência vais analisar (Metodologia)', minutes: clampMin(7) },
+        { title: 'Resumir num parágrafo curto o percurso dos capítulos seguintes', minutes: clampMin(8) },
+      ],
+    },
+  ];
 
-  if (titleLower.includes('rodapé') || titleLower.includes('bibliograf') || titleLower.includes('rever') || titleLower.includes('cita')) {
-    return {
+  const footnoteVariants: BreakdownResponse[] = [
+    {
       source: 'fallback',
       encouragement: 'Rever por camadas pequenas evita o cansaço e garante rigor formal sem bloqueio.',
       steps: [
@@ -84,19 +145,73 @@ export function fallbackBreakdown(input: BreakdownRequest): BreakdownResponse {
         { title: 'Confirmar que todos os diplomas legais referidos têm indicação correta da versão em vigor', minutes: clampMin(10) },
         { title: 'Atualizar a lista de bibliografia final com as obras citadas nessa secção', minutes: clampMin(8) },
       ],
-    };
+    },
+    {
+      source: 'fallback',
+      encouragement: 'Separa a verificação formal por tipo (primeiro legislação, depois doutrina e jurisprudência).',
+      steps: [
+        { title: 'Fazer uma pesquisa no texto por "art." ou "DL" para localizar rapidamente citações legais', minutes: 2 },
+        { title: 'Confirmar a grafia uniforme dos autores e títulos abreviados (op. cit. / ibidem)', minutes: clampMin(10) },
+        { title: 'Verificar se todos os links da DGSI ou EUR-Lex têm data de acesso uniforme', minutes: clampMin(8) },
+        { title: 'Passar os olhos pela bibliografia final em ordem alfabética por apelido', minutes: clampMin(7) },
+      ],
+    },
+  ];
+
+  const genericVariants: BreakdownResponse[] = [
+    {
+      source: 'fallback',
+      encouragement: 'Quebra a inércia com um gesto mínimo de 2 minutos; o ritmo vem depois de começares.',
+      steps: [
+        { title: `Abrir o documento ou material de "${titleClean}" e escrever o objetivo numa linha`, minutes: 2 },
+        { title: `Selecionar apenas as 2 fontes ou apontamentos essenciais para avançar em "${titleClean}"`, minutes: clampMin(8) },
+        { title: `Produzir um primeiro bloco curto de notas ou texto sobre "${titleClean}"`, minutes: clampMin(12) },
+        { title: 'Guardar o ficheiro com uma nota de uma linha sobre onde retomar na próxima sessão', minutes: clampMin(5) },
+      ],
+    },
+    {
+      source: 'fallback',
+      encouragement: 'Não tentes fechar a tarefa inteira hoje — define apenas a primeira entrega visível.',
+      steps: [
+        { title: `Escrever num papel ou nota 3 perguntas concretas ligadas a "${titleClean}"`, minutes: 3 },
+        { title: `Escolher a pergunta mais simples de "${titleClean}" e reunir 1 referência de apoio`, minutes: clampMin(8) },
+        { title: 'Redigir 1 parágrafo ou esquema sintético de resposta sem editar ainda o estilo', minutes: clampMin(10) },
+        { title: 'Marcar o próximo passo exato para quando voltares a este tema', minutes: clampMin(5) },
+      ],
+    },
+    {
+      source: 'fallback',
+      encouragement: 'Divide pelo método da fatia mínima: começa pelo núcleo mais fácil da tarefa.',
+      steps: [
+        { title: `Criar o espaço de trabalho de "${titleClean}" (pasta, documento ou marcador no PDF)`, minutes: 2 },
+        { title: `Extrair 3 pontos-chave ou artigos relevantes para "${titleClean}"`, minutes: clampMin(10) },
+        { title: `Organizar esses 3 pontos numa sequência lógica curta dentro de "${titleClean}"`, minutes: clampMin(10) },
+        { title: 'Rever rapidamente se o resultado responde ao que precisas hoje', minutes: clampMin(5) },
+      ],
+    },
+  ];
+
+  let variants = genericVariants;
+  if (titleLower.includes('tema') || titleLower.includes('disserta')) {
+    variants = topicVariants;
+  } else if (titleLower.includes('jurisprud') || titleLower.includes('dgsi') || titleLower.includes('tjue') || titleLower.includes('acórd')) {
+    variants = caseLawVariants;
+  } else if (titleLower.includes('índice') || titleLower.includes('indice') || titleLower.includes('estrutur')) {
+    variants = outlineVariants;
+  } else if (titleLower.includes('introdu') || titleLower.includes('escrever') || titleLower.includes('redig')) {
+    variants = introVariants;
+  } else if (titleLower.includes('rodapé') || titleLower.includes('bibliograf') || titleLower.includes('rever') || titleLower.includes('cita')) {
+    variants = footnoteVariants;
   }
 
-  return {
-    source: 'fallback',
-    encouragement: 'Quebra a inércia com um gesto mínimo de 2 minutos; o ritmo vem depois de começares.',
-    steps: [
-      { title: `Abrir o documento ou material de "${input.taskTitle}" e escrever o objetivo numa linha`, minutes: 2 },
-      { title: 'Recolher apenas as 2 fontes ou apontamentos essenciais para esta etapa', minutes: clampMin(8) },
-      { title: 'Produzir um primeiro bloco imperfeito de notas ou texto durante um ciclo curto', minutes: clampMin(12) },
-      { title: 'Guardar o ficheiro com uma nota de uma linha sobre onde retomar amanhã', minutes: clampMin(5) },
-    ],
-  };
+  const firstStepTitles = variants.map((v) => v.steps[0].title);
+  const idx = pickVariantIndex(
+    `${titleClean}|${input.energy ?? ''}|${input.previousSteps?.length ?? 0}`,
+    variants.length,
+    input.previousSteps,
+    firstStepTitles,
+  );
+  return variants[idx];
 }
 
 export function fallbackTopics(input: TopicsRequest): TopicsResponse {
@@ -225,12 +340,56 @@ export function fallbackTopics(input: TopicsRequest): TopicsResponse {
 }
 
 export function fallbackTiebreak(input: TiebreakRequest): TiebreakResponse {
-  return {
-    source: 'fallback',
-    decidingQuestion: `Se tivesses de explicar apenas um destes temas num seminário já amanhã de manhã, qual deles te faria falar durante 5 minutos sem olhar para apontamentos: "${input.topicA}" ou "${input.topicB}"?`,
-    optionALean: `Escolhe "${input.topicA}" se sentes maior curiosidade genuína pela pergunta jurídica e sabes onde procurar os primeiros diplomas ou acórdãos.`,
-    optionBLean: `Escolhe "${input.topicB}" se te parece mais delimitado, com fontes mais diretas e menos atrito para escrever o primeiro capítulo.`,
-  };
+  const a = input.topicA.trim();
+  const b = input.topicB.trim();
+
+  const bank: TiebreakResponse[] = [
+    {
+      source: 'fallback',
+      decidingQuestion: `Se tivesses de defender um destes temas oralmente num seminário amanhã durante 5 minutos sem notas, qual te sairia mais naturalmente: "${a}" ou "${b}"?`,
+      optionALean: `Escolhe "${a}" se sentes maior fluidez e curiosidade pessoal ao explicar o problema central.`,
+      optionBLean: `Escolhe "${b}" se te parece mais intuitivo de sustentar do início ao fim sem hesitar.`,
+    },
+    {
+      source: 'fallback',
+      decidingQuestion: `Em qual destes dois temas consegues imaginar, já hoje em 10 minutos, 3 acórdãos ou artigos da DGSI/EUR-Lex fáceis de encontrar: "${a}" ou "${b}"?`,
+      optionALean: `Escolhe "${a}" se o acesso a jurisprudência e diplomas relevantes te parece mais direto.`,
+      optionBLean: `Escolhe "${b}" se temes ficar bloqueada à procura de fontes suficientes no primeiro tema.`,
+    },
+    {
+      source: 'fallback',
+      decidingQuestion: `Qual dos dois tem fronteiras mais nítidas para caber num trabalho bem delimitado sem alastrar para 100 páginas: "${a}" ou "${b}"?`,
+      optionALean: `Escolhe "${a}" se o problema jurídico já está recortado numa questão precisa.`,
+      optionBLean: `Escolhe "${b}" se o primeiro te parece demasiado amplo ou arriscado para o prazo disponível.`,
+    },
+    {
+      source: 'fallback',
+      decidingQuestion: `Imagina que já estás na semana de entrega e cansada: qual destes temas continuaria a interessar-te o suficiente para rever a conclusão: "${a}" ou "${b}"?`,
+      optionALean: `Escolhe "${a}" se mantém o teu interesse mesmo nos dias de menor energia.`,
+      optionBLean: `Escolhe "${b}" se o sentes mais leve e sustentável até à revisão final.`,
+    },
+    {
+      source: 'fallback',
+      decidingQuestion: `Em qual dos dois temas é mais simples formular agora uma pergunta de investigação fechada (a que possas responder "sim", "não" ou "em que medida"): "${a}" ou "${b}"?`,
+      optionALean: `Escolhe "${a}" se já vês claramente a tese ou resposta que queres testar.`,
+      optionBLean: `Escolhe "${b}" se oferece uma controvérsia mais binária e fácil de estruturar.`,
+    },
+    {
+      source: 'fallback',
+      decidingQuestion: `Qual destes temas liga melhor a uma controvérsia prática recente dos tribunais portugueses ou do TJUE, em vez de ficar apenas na teoria abstrata: "${a}" ou "${b}"?`,
+      optionALean: `Escolhe "${a}" se tem um caso concreto forte que ancora os capítulos práticos.`,
+      optionBLean: `Escolhe "${b}" se traz um conflito jurídico mais vivo e atual para analisar.`,
+    },
+  ];
+
+  const questions = bank.map((item) => item.decidingQuestion);
+  const idx = pickVariantIndex(
+    `${a}|${b}|${input.previousQuestions?.length ?? 0}`,
+    bank.length,
+    input.previousQuestions,
+    questions,
+  );
+  return bank[idx];
 }
 
 export function fallbackPickNext(input: PickNextRequest): PickNextResponse {
@@ -430,32 +589,83 @@ export function fallbackDecideOption(input: DecideOptionRequest): DecideOptionRe
 }
 
 export function fallbackReviewSteps(input: ReviewStepsRequest): ReviewStepsResponse {
-  const reviewed = input.steps.map((s, idx) => {
-    const cleanTitle = s.title.trim();
-    if (idx === 0) {
-      const cappedMinutes = Math.min(3, Math.max(2, s.minutes));
-      const needsEasyStart = s.minutes > 5;
-      return {
-        title: needsEasyStart
-          ? `Começar em 2 minutos: ${cleanTitle.charAt(0).toLowerCase()}${cleanTitle.slice(1)}`
-          : cleanTitle,
-        minutes: cappedMinutes,
-      };
+  let sharpenedCount = 0;
+  let splitOrCappedCount = 0;
+
+  const sharpenVerb = (raw: string, idx: number): string => {
+    const trimmed = raw.trim();
+    const lower = trimmed.toLowerCase();
+
+    if (idx === 0 && input.steps[0].minutes > 3) {
+      return `Arranque rápido (2m): abrir o material e começar por ${trimmed.charAt(0).toLowerCase()}${trimmed.slice(1)}`;
     }
-    return {
-      title: cleanTitle,
-      minutes: Math.min(15, Math.max(5, s.minutes)),
-    };
+    if (lower.startsWith('ver ') || lower.startsWith('analisar ')) {
+      sharpenedCount += 1;
+      return `Identificar 2–3 pontos objetivos ao ${trimmed.charAt(0).toLowerCase()}${trimmed.slice(1)}`;
+    }
+    if (lower.startsWith('pesquisar ') || lower.startsWith('procurar ')) {
+      sharpenedCount += 1;
+      return `Triar até 3 resultados prioritários: ${trimmed}`;
+    }
+    if (lower.startsWith('ler ') && !lower.includes('sumário') && !lower.includes('diagonal')) {
+      sharpenedCount += 1;
+      return `Ler em diagonal as conclusões de: ${trimmed.slice(4)}`;
+    }
+    if (lower.startsWith('fazer ') || lower.startsWith('tratar ')) {
+      sharpenedCount += 1;
+      return `Concretizar apenas o primeiro bloco de: ${trimmed.slice(trimmed.indexOf(' ') + 1)}`;
+    }
+    if (trimmed.length < 18) {
+      sharpenedCount += 1;
+      return `${trimmed} (definir resultado concreto em 2–3 linhas)`;
+    }
+    return trimmed;
+  };
+
+  const reviewed = input.steps.map((s, idx) => {
+    let title = sharpenVerb(s.title, idx);
+    let minutes = s.minutes;
+
+    if (idx === 0) {
+      if (minutes > 3) {
+        splitOrCappedCount += 1;
+        minutes = 2;
+      } else {
+        minutes = Math.max(2, minutes);
+      }
+    } else if (minutes > 15) {
+      splitOrCappedCount += 1;
+      minutes = 12;
+      if (!title.includes('primeira metade')) {
+        title = `${title} (apenas a primeira parte)`;
+      }
+    } else {
+      minutes = Math.max(5, minutes);
+    }
+
+    return { title, minutes };
   });
 
   const totalMins = reviewed.reduce((acc, s) => acc + s.minutes, 0);
-  const adjustedFirst = input.steps[0] && input.steps[0].minutes > 3;
+  const notes: string[] = [];
+  if (input.steps[0] && input.steps[0].minutes > 3) {
+    notes.push(`reduzi o Passo 1 para ${reviewed[0].minutes} min`);
+  }
+  if (sharpenedCount > 0) {
+    notes.push(`afinei ${sharpenedCount} passo(s) para ações mais concretas`);
+  }
+  if (splitOrCappedCount > 0 && !(input.steps[0] && input.steps[0].minutes > 3)) {
+    notes.push('limitei passos longos para evitar fadiga');
+  }
+
+  const reviewNote =
+    notes.length > 0
+      ? `Revisão concluída (${totalMins} min no total): ${notes.join(' e ')}.`
+      : `Os teus ${reviewed.length} micro-passos estão bem delimitados (${totalMins} min no total) e prontos para avançar no Modo Agora.`;
 
   return {
     source: 'fallback',
-    reviewNote: adjustedFirst
-      ? `Passos revistos (${totalMins} min no total): ajustei o Passo 1 para ${reviewed[0].minutes} minutos para garantir um arranque sem atrito.`
-      : `Os teus ${reviewed.length} micro-passos estão bem equilibrados (${totalMins} min no total) e prontos para o Modo Agora.`,
+    reviewNote,
     steps: reviewed,
   };
 }

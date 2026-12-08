@@ -280,13 +280,18 @@ export async function generateBreakdown(input: BreakdownRequest): Promise<Breakd
 
   const energyNote = input.energy ? `Energia atual da estudante: ${input.energy}.` : 'Energia atual: média.';
   const contextNote = input.context ? `Contexto adicional: ${input.context}.` : '';
+  const avoidPreviousNote =
+    input.previousSteps && input.previousSteps.length > 0
+      ? `IMPORTANTE: Já sugeriste estes passos antes (${input.previousSteps.join(' | ')}). Propõe agora uma abordagem e passos DIFERENTES e frescos.`
+      : '';
 
   const prompt = [
-    `Tarefa a desbloquear: "${input.taskTitle}".`,
+    `Tarefa específica a desbloquear: "${input.taskTitle}".`,
     contextNote,
     energyNote,
-    'Gera entre 3 e 5 micro-passos concretos de 5 a 15 minutos adequados a uma estudante de Mestrado em Direito.',
-    'REGRA OBRIGATÓRIA: O Passo 1 tem de ser ridiculamente fácil e durar apenas 2 ou 3 minutos (ex.: abrir o documento e escrever só o título) para quebrar a inércia inicial.',
+    avoidPreviousNote,
+    'Gera entre 3 e 5 micro-passos concretos de 5 a 15 minutos especificamente adaptados a esta tarefa de Mestrado em Direito (evita passos genéricos repetidos).',
+    'REGRA OBRIGATÓRIA: O Passo 1 tem de ser ridiculamente fácil e durar apenas 2 ou 3 minutos para quebrar a inércia inicial.',
   ]
     .filter(Boolean)
     .join('\n');
@@ -296,6 +301,7 @@ export async function generateBreakdown(input: BreakdownRequest): Promise<Breakd
       prompt,
       BreakdownGeminiSchema,
       BreakdownPayloadSchema,
+      0.55,
     );
     return {
       source: 'gemini',
@@ -347,18 +353,27 @@ export async function generateTiebreak(input: TiebreakRequest): Promise<Tiebreak
     return fallbackTiebreak(input);
   }
 
+  const avoidNote =
+    input.previousQuestions && input.previousQuestions.length > 0
+      ? `NÃO repitas nem parafraseies nenhuma destas perguntas anteriores:\n- ${input.previousQuestions.join('\n- ')}`
+      : '';
+
   const prompt = [
     `Tema A: "${input.topicA}"`,
     `Tema B: "${input.topicB}"`,
-    'Gera 1 única pergunta fechada e reveladora que ajude a estudante a desempatar entre os dois temas finalistas sem entrar em análise excessiva.',
+    avoidNote,
+    'Gera 1 única pergunta fechada, específica aos dois temas acima (ex.: foco em fontes DGSI/TJUE, delimitação, interesse de defesa oral, ou aplicabilidade prática) que ajude a desempatar sem análise excessiva.',
     'Inclui optionALean (quando a resposta aponta para A) e optionBLean (quando aponta para B).',
-  ].join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   try {
     const { data, model } = await callStructuredGemini(
       prompt,
       TiebreakGeminiSchema,
       TiebreakPayloadSchema,
+      0.65,
     );
     return {
       source: 'gemini',
@@ -532,10 +547,10 @@ export async function generateReviewSteps(input: ReviewStepsRequest): Promise<Re
   const prompt = [
     `Tarefa principal: "${input.taskTitle}".`,
     input.energy ? `Energia atual: ${input.energy}.` : '',
-    'A estudante editou os micro-passos abaixo e pede a tua revisão:',
+    'A estudante editou os micro-passos abaixo e pede a tua revisão ativa:',
     stepsText,
-    'Revê estes micro-passos preservando a intenção dela: melhora a clareza se algum estiver vago, garante que o Passo 1 dura apenas 2-3 minutos (arranque sem atrito) e que os restantes têm 5 a 15 minutos concretos.',
-    'Devolve um breve comentário (reviewNote) e a lista revista.',
+    'Revê estes micro-passos preservando a intenção dela: torna ações vagas em gestos concretos de Mestrado em Direito, divide ou reduz passos acima de 15 minutos, garante que o Passo 1 dura 2-3 minutos sem atrito e aperfeiçoa a ordem lógica se fizer sentido.',
+    'Em reviewNote, explica em 1-2 frases exatamente o que afinaste ou validaste.',
   ]
     .filter(Boolean)
     .join('\n');
@@ -545,6 +560,7 @@ export async function generateReviewSteps(input: ReviewStepsRequest): Promise<Re
       prompt,
       ReviewStepsGeminiSchema,
       ReviewStepsPayloadSchema,
+      0.4,
     );
     return {
       source: 'gemini',

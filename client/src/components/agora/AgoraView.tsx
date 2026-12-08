@@ -1,14 +1,22 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
+  Bookmark,
   Check,
   CheckCircle2,
   Compass,
   LifeBuoy,
   Loader2,
+  RotateCcw,
   Sparkles,
 } from 'lucide-react';
 import { api } from '../../services/api';
-import type { AiSource, EffortMinutes, EnergyLevel, TaskItem } from '../../types/veredito';
+import type {
+  AiSource,
+  CompletedTaskItem,
+  EffortMinutes,
+  EnergyLevel,
+  TaskItem,
+} from '../../types/veredito';
 import { AiSourceBadge } from '../common/AiSourceBadge';
 import { playGentleChime } from '../common/CelebrationBurst';
 import { CircularTimer } from '../common/CircularTimer';
@@ -17,11 +25,18 @@ import { QueueDrawer } from './QueueDrawer';
 
 interface AgoraViewProps {
   tasks: TaskItem[];
+  completedTasks: CompletedTaskItem[];
   activeTask: TaskItem | null;
   onAddTask: (input: { title: string; effortMinutes: EffortMinutes; deadline?: string }) => void;
   onSelectTask: (taskId: string) => void;
   onMoveTask: (taskId: string, direction: 'up' | 'down') => void;
   onDeleteTask: (taskId: string) => void;
+  onRestoreTask: (task: TaskItem, removeFromCompleted?: boolean) => void;
+  onReopenCompleted: (completedId: string) => void;
+  onUpdateTaskDetails: (
+    taskId: string,
+    patch: { title?: string; deadline?: string; resumeNote?: string },
+  ) => void;
   onSetTaskSteps: (taskId: string, steps: Array<{ title: string; minutes: number }>) => void;
   onCompleteStep: (taskId: string) => { allDone: boolean };
   onCompleteTask: (taskId: string) => void;
@@ -31,11 +46,15 @@ interface AgoraViewProps {
 
 export function AgoraView({
   tasks,
+  completedTasks,
   activeTask,
   onAddTask,
   onSelectTask,
   onMoveTask,
   onDeleteTask,
+  onRestoreTask,
+  onReopenCompleted,
+  onUpdateTaskDetails,
   onSetTaskSteps,
   onCompleteStep,
   onCompleteTask,
@@ -57,8 +76,25 @@ export function AgoraView({
     modelUsed?: string;
     kind?: 'pick' | 'breakdown';
   } | null>(null);
-  const [calmFeedback, setCalmFeedback] = useState<string | null>(null);
+  const [undoItem, setUndoItem] = useState<{
+    task: TaskItem;
+    message: string;
+    wasCompleted: boolean;
+  } | null>(null);
+  const [editingResumeNote, setEditingResumeNote] = useState(false);
+  const [resumeDraft, setResumeDraft] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setEditingResumeNote(false);
+    setResumeDraft(activeTask?.resumeNote ?? '');
+  }, [activeTask?.id, activeTask?.resumeNote]);
+
+  useEffect(() => {
+    if (!undoItem) return;
+    const timer = window.setTimeout(() => setUndoItem(null), 7000);
+    return () => window.clearTimeout(timer);
+  }, [undoItem]);
 
   const steps = activeTask?.steps ?? [];
   const hasSteps = steps.length > 0;
@@ -68,13 +104,29 @@ export function AgoraView({
 
   const handleCompleteMain = () => {
     if (!activeTask) return;
+    const snapshot = activeTask;
     setAiNote(null);
     setErrorMsg(null);
     playGentleChime();
     onCelebrate('Tarefa concluída!');
     onCompleteTask(activeTask.id);
-    setCalmFeedback('Tarefa concluída. Respira fundo antes do próximo passo.');
-    window.setTimeout(() => setCalmFeedback(null), 3500);
+    setUndoItem({
+      task: snapshot,
+      message: 'Tarefa concluída. Respira fundo antes do próximo passo.',
+      wasCompleted: true,
+    });
+  };
+
+  const handleDeleteWithUndo = (taskId: string) => {
+    const target = tasks.find((t) => t.id === taskId);
+    onDeleteTask(taskId);
+    if (target) {
+      setUndoItem({
+        task: target,
+        message: 'Tarefa removida da fila.',
+        wasCompleted: false,
+      });
+    }
   };
 
   const handleCompleteCurrentStep = () => {
@@ -83,10 +135,6 @@ export function AgoraView({
     playGentleChime();
     onCelebrate(isLast ? 'Passos concluídos!' : 'Passo feito!');
     onCompleteStep(activeTask.id);
-    if (isLast) {
-      setCalmFeedback('Todos os micro-passos concluídos. Podes fechar a tarefa quando quiseres.');
-      window.setTimeout(() => setCalmFeedback(null), 4000);
-    }
   };
 
   const handleStuck = async () => {
@@ -98,6 +146,7 @@ export function AgoraView({
       const res = await api.breakdownTask({
         taskTitle: activeTask.title,
         energy: 'baixa',
+        previousSteps: activeTask.steps?.map((s) => s.title),
       });
       onSetTaskSteps(activeTask.id, res.steps);
       setAiNote({
@@ -153,10 +202,17 @@ export function AgoraView({
     }
   };
 
+  const saveResumeNote = () => {
+    if (!activeTask) return;
+    onUpdateTaskDetails(activeTask.id, { resumeNote: resumeDraft });
+    setEditingResumeNote(false);
+  };
+
   return (
     <div className="mx-auto max-w-2xl">
       <QueueDrawer
         tasks={tasks}
+        completedTasks={completedTasks}
         activeTaskId={activeTask?.id ?? null}
         onAddTask={onAddTask}
         onSelectTask={(id) => {
@@ -164,19 +220,33 @@ export function AgoraView({
           onSelectTask(id);
         }}
         onMoveTask={onMoveTask}
-        onDeleteTask={onDeleteTask}
+        onDeleteTask={handleDeleteWithUndo}
+        onReopenCompleted={onReopenCompleted}
       />
 
-      {calmFeedback && (
+      {undoItem && (
         <div
-          className="animate-gentle mb-4 flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium"
+          className="animate-gentle mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl px-4 py-2.5 text-sm font-medium"
           style={{
             backgroundColor: 'var(--accent-secondary-soft)',
             color: 'var(--accent-secondary)',
           }}
         >
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
-          <span>{calmFeedback}</span>
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>{undoItem.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onRestoreTask(undoItem.task, undoItem.wasCompleted);
+              setUndoItem(null);
+            }}
+            className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-card)] px-3 py-1 text-xs font-medium text-[var(--text-main)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] cursor-pointer"
+          >
+            <RotateCcw className="h-3 w-3" />
+            Desfazer
+          </button>
         </div>
       )}
 
@@ -234,9 +304,52 @@ export function AgoraView({
               {activeTask.title}
             </h1>
 
+            {/* Nota rápida "Onde parei" */}
+            <div className="mt-3 flex flex-col items-center">
+              {!editingResumeNote ? (
+                <button
+                  type="button"
+                  onClick={() => setEditingResumeNote(true)}
+                  className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-main)] cursor-pointer"
+                >
+                  <Bookmark className="h-3 w-3" />
+                  {activeTask.resumeNote
+                    ? `Onde parei: ${activeTask.resumeNote}`
+                    : 'Anotar onde parei'}
+                </button>
+              ) : (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    saveResumeNote();
+                  }}
+                  className="flex w-full max-w-md items-center gap-1.5"
+                >
+                  <input
+                    type="text"
+                    autoFocus
+                    value={resumeDraft}
+                    onChange={(e) => setResumeDraft(e.target.value)}
+                    placeholder="Ex.: Fiquei na pág. 14 do acórdão do STA…"
+                    className="min-w-0 flex-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3.5 py-1.5 text-xs outline-none focus:border-[var(--accent-primary)]"
+                  />
+                  <button
+                    type="submit"
+                    className="rounded-full px-3 py-1.5 text-xs font-medium cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--accent-primary)',
+                      color: 'var(--accent-primary-text)',
+                    }}
+                  >
+                    Guardar
+                  </button>
+                </form>
+              )}
+            </div>
+
             {/* Micro-passo atual (se existir) */}
             {hasSteps && (
-              <div className="mt-6 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-4">
+              <div className="mt-5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-4">
                 <div className="mb-2 flex items-center justify-between text-xs text-[var(--text-muted)]">
                   <span className="font-medium">
                     {currentStep
@@ -259,11 +372,13 @@ export function AgoraView({
 
                 {currentStep ? (
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <p className="text-sm font-medium leading-relaxed">{currentStep.title}</p>
+                    <p className="break-words text-sm font-medium leading-relaxed">
+                      {currentStep.title}
+                    </p>
                     <button
                       type="button"
                       onClick={handleCompleteCurrentStep}
-                      className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3.5 py-1.5 text-xs font-medium transition-colors hover:border-[var(--accent-secondary)] cursor-pointer"
+                      className="btn-tactile inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3.5 py-1.5 text-xs font-medium hover:border-[var(--accent-secondary)] cursor-pointer"
                     >
                       <Check className="h-3.5 w-3.5 text-[var(--accent-secondary)]" />
                       Passo feito

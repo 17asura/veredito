@@ -16,8 +16,16 @@ export interface TaskItem {
   title: string;
   effortMinutes: EffortMinutes;
   deadline?: string;
+  resumeNote?: string;
   steps?: MicroStep[];
   createdAt: string;
+}
+
+export interface CompletedTaskItem {
+  id: string;
+  title: string;
+  effortMinutes: EffortMinutes;
+  completedAt: string;
 }
 
 export interface TopicScores {
@@ -56,6 +64,7 @@ export interface VereditoBackupData {
   tourCompleted: boolean;
   hasSeedExamples: boolean;
   tasks: TaskItem[];
+  completedTasks?: CompletedTaskItem[];
   activeTaskId: string | null;
   topicSessions: TopicSession[];
   activeSessionId: string | null;

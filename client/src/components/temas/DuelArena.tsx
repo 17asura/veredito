@@ -25,6 +25,7 @@ export function DuelArena({
   const [pairIndex, setPairIndex] = useState(0);
   const [champion, setChampion] = useState<TopicCandidate | null>(null);
   const [tiebreak, setTiebreak] = useState<TiebreakResponse | null>(null);
+  const [askedQuestions, setAskedQuestions] = useState<string[]>([]);
   const [loadingTiebreak, setLoadingTiebreak] = useState(false);
   const [tiebreakError, setTiebreakError] = useState<string | null>(null);
 
@@ -34,6 +35,7 @@ export function DuelArena({
     setPairIndex(0);
     setChampion(null);
     setTiebreak(null);
+    setAskedQuestions([]);
     setTiebreakError(null);
   };
 
@@ -94,8 +96,12 @@ export function DuelArena({
       const res = await api.tiebreakTopics({
         topicA: left.title,
         topicB: right.title,
+        previousQuestions: askedQuestions,
       });
       setTiebreak(res);
+      setAskedQuestions((prev) =>
+        prev.includes(res.decidingQuestion) ? prev : [...prev, res.decidingQuestion].slice(-10),
+      );
     } catch (err) {
       setTiebreakError(err instanceof Error ? err.message : 'Não foi possível gerar desempate.');
     } finally {
@@ -258,6 +264,17 @@ export function DuelArena({
                 <strong className="block font-medium text-[var(--text-main)]">Pista Opção B</strong>
                 <span className="text-[var(--text-muted)]">{tiebreak.optionBLean}</span>
               </div>
+            </div>
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                disabled={loadingTiebreak}
+                onClick={handleTiebreak}
+                className="inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)] underline-offset-4 hover:text-[var(--text-main)] hover:underline disabled:opacity-50 cursor-pointer"
+              >
+                <RotateCcw className={`h-3 w-3 ${loadingTiebreak ? 'animate-spin' : ''}`} />
+                Gerar outra pergunta de desempate
+              </button>
             </div>
           </div>
         )}

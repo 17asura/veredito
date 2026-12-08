@@ -9,6 +9,7 @@ export const BreakdownRequestSchema = z.object({
   taskTitle: z.string().trim().min(2, 'Indica o título da tarefa (mínimo 2 caracteres).').max(240),
   context: z.string().trim().max(500).optional(),
   energy: EnergySchema.optional(),
+  previousSteps: z.array(z.string().trim().max(220)).max(8).optional(),
 });
 
 export const BreakdownStepSchema = z.object({
@@ -109,6 +110,7 @@ export const TopicsGeminiSchema: Schema = {
 export const TiebreakRequestSchema = z.object({
   topicA: z.string().trim().min(2, 'Indica o tema A.').max(240),
   topicB: z.string().trim().min(2, 'Indica o tema B.').max(240),
+  previousQuestions: z.array(z.string().trim().max(340)).max(12).optional(),
 });
 
 export const TiebreakPayloadSchema = z.object({

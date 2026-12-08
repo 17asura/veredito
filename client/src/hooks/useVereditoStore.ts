@@ -41,6 +41,7 @@ function loadInitialState(storageKey: string): VereditoBackupData {
       tourCompleted: typeof parsed.tourCompleted === 'boolean' ? parsed.tourCompleted : true,
       hasSeedExamples: Boolean(parsed.hasSeedExamples),
       tasks: parsed.tasks,
+      completedTasks: Array.isArray(parsed.completedTasks) ? parsed.completedTasks : [],
       activeTaskId: parsed.activeTaskId ?? parsed.tasks[0]?.id ?? null,
       topicSessions: Array.isArray(parsed.topicSessions) ? parsed.topicSessions : [],
       activeSessionId:
@@ -126,6 +127,7 @@ export function useVereditoStore(userEmail?: string | null) {
         tourCompleted: typeof parsed.tourCompleted === 'boolean' ? parsed.tourCompleted : true,
         hasSeedExamples: Boolean(parsed.hasSeedExamples),
         tasks: parsed.tasks,
+        completedTasks: Array.isArray(parsed.completedTasks) ? parsed.completedTasks : [],
         activeTaskId: parsed.activeTaskId ?? parsed.tasks[0]?.id ?? null,
         topicSessions: Array.isArray(parsed.topicSessions) ? parsed.topicSessions : [],
         activeSessionId:
@@ -245,14 +247,88 @@ export function useVereditoStore(userEmail?: string | null) {
 
   const completeTask = useCallback((taskId: string) => {
     setState((prev) => {
+      const doneTask = prev.tasks.find((t) => t.id === taskId);
       const remaining = prev.tasks.filter((t) => t.id !== taskId);
+      const nextCompleted = doneTask
+        ? [
+            {
+              id: doneTask.id,
+              title: doneTask.title,
+              effortMinutes: doneTask.effortMinutes,
+              completedAt: new Date().toISOString(),
+            },
+            ...(prev.completedTasks ?? []).filter((c) => c.id !== doneTask.id),
+          ].slice(0, 15)
+        : prev.completedTasks ?? [];
+
       return {
         ...prev,
         tasks: remaining,
+        completedTasks: nextCompleted,
         activeTaskId: remaining[0]?.id ?? null,
       };
     });
   }, []);
+
+  const restoreTask = useCallback((task: TaskItem, removeFromCompleted = true) => {
+    setState((prev) => {
+      const exists = prev.tasks.some((t) => t.id === task.id);
+      const nextTasks = exists ? prev.tasks : [task, ...prev.tasks];
+      const nextCompleted = removeFromCompleted
+        ? (prev.completedTasks ?? []).filter((c) => c.id !== task.id)
+        : prev.completedTasks ?? [];
+      return {
+        ...prev,
+        tasks: nextTasks,
+        completedTasks: nextCompleted,
+        activeTaskId: task.id,
+      };
+    });
+  }, []);
+
+  const reopenCompletedTask = useCallback((completedId: string) => {
+    setState((prev) => {
+      const found = (prev.completedTasks ?? []).find((c) => c.id === completedId);
+      if (!found) return prev;
+      const reopened: TaskItem = {
+        id: found.id,
+        title: found.title,
+        effortMinutes: found.effortMinutes,
+        createdAt: new Date().toISOString(),
+      };
+      return {
+        ...prev,
+        tasks: [reopened, ...prev.tasks],
+        completedTasks: (prev.completedTasks ?? []).filter((c) => c.id !== completedId),
+        activeTaskId: reopened.id,
+      };
+    });
+  }, []);
+
+  const updateTaskDetails = useCallback(
+    (taskId: string, patch: { title?: string; deadline?: string; resumeNote?: string }) => {
+      setState((prev) => ({
+        ...prev,
+        tasks: prev.tasks.map((t) =>
+          t.id === taskId
+            ? {
+                ...t,
+                title: patch.title !== undefined ? patch.title.trim() || t.title : t.title,
+                deadline:
+                  patch.deadline !== undefined
+                    ? patch.deadline.trim() || undefined
+                    : t.deadline,
+                resumeNote:
+                  patch.resumeNote !== undefined
+                    ? patch.resumeNote.trim() || undefined
+                    : t.resumeNote,
+              }
+            : t,
+        ),
+      }));
+    },
+    [],
+  );
 
   // --- Gestão de Sessões de Temas ---
   const createTopicSession = useCallback((name: string, area: string) => {
@@ -404,6 +480,9 @@ export function useVereditoStore(userEmail?: string | null) {
     setTaskSteps,
     completeCurrentMicroStep,
     completeTask,
+    restoreTask,
+    reopenCompletedTask,
+    updateTaskDetails,
     createTopicSession,
     selectTopicSession,
     addTopicsToSession,

@@ -81,6 +81,7 @@ export const api = {
     taskTitle: string;
     context?: string;
     energy?: EnergyLevel;
+    previousSteps?: string[];
   }): Promise<BreakdownResponse> {
     return requestJson<BreakdownResponse>('/api/ai/breakdown', {
       method: 'POST',
@@ -101,6 +102,7 @@ export const api = {
   tiebreakTopics(payload: {
     topicA: string;
     topicB: string;
+    previousQuestions?: string[];
   }): Promise<TiebreakResponse> {
     return requestJson<TiebreakResponse>('/api/ai/tiebreak', {
       method: 'POST',

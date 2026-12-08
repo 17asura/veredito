@@ -99,7 +99,7 @@ export function DesbloquearView({
   const [modelUsed, setModelUsed] = useState<string | undefined>(undefined);
   const [steps, setSteps] = useState<EditableStep[]>([]);
 
-  const runBreakdown = async (title: string) => {
+  const runBreakdown = async (title: string, avoidPrevious = false) => {
     const clean = title.trim();
     if (!clean) return;
     setLoading(true);
@@ -110,6 +110,7 @@ export function DesbloquearView({
       const res = await api.breakdownTask({
         taskTitle: clean,
         energy,
+        previousSteps: avoidPrevious ? steps.map((s) => s.title) : undefined,
       });
       setResultTitle(clean);
       setEncouragement(res.encouragement);
@@ -398,18 +399,27 @@ export function DesbloquearView({
               </ol>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
-                {steps.length < 8 ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  {steps.length < 8 && (
+                    <button
+                      type="button"
+                      onClick={addCustomStep}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-muted)] hover:border-[var(--accent-primary)] hover:text-[var(--text-main)] cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Adicionar passo
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={addCustomStep}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-muted)] hover:border-[var(--accent-primary)] hover:text-[var(--text-main)] cursor-pointer"
+                    disabled={loading}
+                    onClick={() => runBreakdown(resultTitle || taskInput.trim(), true)}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-muted)] hover:border-[var(--accent-primary)] hover:text-[var(--text-main)] disabled:opacity-50 cursor-pointer"
                   >
-                    <Plus className="h-3.5 w-3.5" />
-                    Adicionar passo
+                    <Sparkles className="h-3.5 w-3.5" />
+                    {loading ? 'A gerar alternativa…' : 'Gerar outros passos'}
                   </button>
-                ) : (
-                  <span />
-                )}
+                </div>
 
                 {hasEdits && (
                   <span className="text-[11px] text-[var(--text-muted)]">

@@ -1,14 +1,25 @@
 import { useState, type FormEvent } from 'react';
-import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react';
-import type { EffortMinutes, TaskItem } from '../../types/veredito';
+import {
+  ArrowDown,
+  ArrowUp,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Plus,
+  RotateCcw,
+  Trash2,
+} from 'lucide-react';
+import type { CompletedTaskItem, EffortMinutes, TaskItem } from '../../types/veredito';
 
 interface QueueDrawerProps {
   tasks: TaskItem[];
+  completedTasks: CompletedTaskItem[];
   activeTaskId: string | null;
   onAddTask: (input: { title: string; effortMinutes: EffortMinutes; deadline?: string }) => void;
   onSelectTask: (taskId: string) => void;
   onMoveTask: (taskId: string, direction: 'up' | 'down') => void;
   onDeleteTask: (taskId: string) => void;
+  onReopenCompleted: (completedId: string) => void;
 }
 
 const EFFORT_OPTIONS: Array<{ value: EffortMinutes; label: string }> = [
@@ -19,13 +30,16 @@ const EFFORT_OPTIONS: Array<{ value: EffortMinutes; label: string }> = [
 
 export function QueueDrawer({
   tasks,
+  completedTasks,
   activeTaskId,
   onAddTask,
   onSelectTask,
   onMoveTask,
   onDeleteTask,
+  onReopenCompleted,
 }: QueueDrawerProps) {
   const [open, setOpen] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<'pending' | 'completed'>('pending');
   const [title, setTitle] = useState('');
   const [effort, setEffort] = useState<EffortMinutes>(25);
   const [deadline, setDeadline] = useState('');
@@ -41,6 +55,7 @@ export function QueueDrawer({
     });
     setTitle('');
     setDeadline('');
+    setDrawerTab('pending');
   };
 
   return (
@@ -112,7 +127,67 @@ export function QueueDrawer({
             </div>
           </form>
 
-          {tasks.length === 0 ? (
+          {/* Alternância Pendentes / Concluídas recentes */}
+          {completedTasks.length > 0 && (
+            <div className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-1 w-fit">
+              <button
+                type="button"
+                onClick={() => setDrawerTab('pending')}
+                className={`rounded-full px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                  drawerTab === 'pending'
+                    ? 'bg-[var(--bg-card)] text-[var(--text-main)] shadow-xs'
+                    : 'text-[var(--text-muted)]'
+                }`}
+              >
+                Pendentes ({tasks.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setDrawerTab('completed')}
+                className={`rounded-full px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                  drawerTab === 'completed'
+                    ? 'bg-[var(--bg-card)] text-[var(--text-main)] shadow-xs'
+                    : 'text-[var(--text-muted)]'
+                }`}
+              >
+                Concluídas ({completedTasks.length})
+              </button>
+            </div>
+          )}
+
+          {drawerTab === 'completed' ? (
+            <ul className="divide-y divide-[var(--border-subtle)]">
+              {completedTasks.map((item) => (
+                <li
+                  key={item.id}
+                  className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
+                >
+                  <div className="min-w-0 flex-1 flex items-start gap-2">
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-secondary)]" />
+                    <div>
+                      <p className="break-words text-sm leading-snug text-[var(--text-muted)] line-through">
+                        {item.title}
+                      </p>
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        {item.effortMinutes}m
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onReopenCompleted(item.id);
+                      setOpen(false);
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 text-xs font-medium hover:border-[var(--accent-primary)] cursor-pointer"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Reabrir
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : tasks.length === 0 ? (
             <p className="py-2 text-center text-xs text-[var(--text-muted)]">
               A tua fila está vazia. Adiciona uma tarefa acima ou usa o separador Desbloquear.
             </p>
@@ -156,7 +231,7 @@ export function QueueDrawer({
                       </p>
                     </button>
 
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
                         onClick={() => onMoveTask(task.id, 'up')}
